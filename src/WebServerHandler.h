@@ -740,6 +740,59 @@ public:
     WiFi.begin(staSsid.c_str(), staPassword.c_str());
   }
 
+#if I2C_SLAVE_MODE
+  // Only the USB serial task calls this handler. Ignore other serial commands.
+  bool usbWifiSetup(const String &line) {
+    if (line.indexOf("wifi_setup_") < 0) return false;
+    DynamicJsonDocument request(1024);
+    if (deserializeJson(request, line)) return false;
+    const char *cmd = request["cmd"] | "";
+    const bool save = !strcmp(cmd, "blockly_wifi_setup_save");
+    if (!save && strcmp(cmd, "wifi_setup_status")) return false;
+    static const uint32_t bootId = esp_random();
+    DynamicJsonDocument reply(1024);
+    reply["type"] = "wifi_setup";
+    reply["board"] = "phone_blocky";
+    reply["protocol"] = 1;
+    reply["id"] = request["id"];
+    reply["boot_id"] = bootId;
+    reply["mode"] = "sta";
+    const char *error = nullptr;
+    if (save) {
+      if (strcmp(request["board"] | "", "phone_blocky")) error = "wrong_board";
+      else if (cmdProcessor.hostPhaseOwnsOutputs()) error = "match_active";
+      else if (!strlen(request["password"] | "")) error = "password_required";
+      else error = CommandProcessor::saveWifiCommand(request);
+    }
+    reply["ok"] = !error;
+    if (error) reply["error"] = error;
+    else if (save) {
+      reply["saved"] = true;
+      reply["ssid"] = request["ssid"];
+    } else {
+      // These are the credentials actually loaded at boot.
+      reply["ssid"] = staSsid;
+      reply["configured"] = !staSsid.isEmpty() && !staPassword.isEmpty();
+      const auto status = WiFi.status();
+      const auto ip = WiFi.localIP();
+      const bool connected = status == WL_CONNECTED && uint32_t(ip) != 0;
+      reply["connected"] = connected;
+      reply["status"] = int(status);
+      reply["ap_ip"] = WiFi.softAPIP().toString();
+      if (connected) {
+        reply["connected_ssid"] = WiFi.SSID();
+        reply["ip"] = ip.toString();
+      }
+    }
+    sendJsonResponse(reply, Comm::CH_SERIAL);
+    if (save && !error) {
+      Serial.flush();
+      ESP.restart();
+    }
+    return true;
+  }
+#endif
+
   bool isSerialMode() const { return serialMode; }
 };
 

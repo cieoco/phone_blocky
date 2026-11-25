@@ -1291,34 +1291,12 @@ private:
       sendConfig();
 
     } else if (strcmp(cmd, "set_wifi") == 0) {
-      // 寫入 WiFi 設定（NVS "wifi" 命名空間）後重啟。管理密碼驗證 + 規範 #5 檢查。
-      if (strcmp(doc["adminPassword"] | "", CONFIG_ADMIN_PASSWORD) != 0) {
-        sendError("bad_admin");
-        return;
-      }
-      const char *ssid = doc["ssid"] | "";
-      const char *password = doc["password"] | "";
-      const char *apName = doc["apName"] | "";
-      if (strlen(ssid) == 0) {
-        sendError("ssid_required");
-        return;
-      }
-      Preferences wifiPrefs;
-      if (!wifiPrefs.begin("wifi", false)) {
-        sendError("nvs_open_failed");
-        return;
-      }
-      bool ok = wifiPrefs.putString("ssid", ssid) != 0;
-      size_t wp = wifiPrefs.putString("password", password);
-      ok &= (wp != 0) || (strlen(password) == 0); // 空密碼（開放網路）合法
-      if (strlen(apName) > 0) ok &= wifiPrefs.putString("apName", apName) != 0;
-      wifiPrefs.end();
-      if (ok) {
+      if (const char *error = saveWifiCommand(doc)) {
+        sendError(error);
+      } else {
         sendOk();
         delay(500);
         ESP.restart();
-      } else {
-        sendError("nvs_write_failed");
       }
 
     } else if (strcmp(cmd, "set_name") == 0) {
@@ -2360,6 +2338,42 @@ public:
     ok &= configPrefs.putInt("holdMax", holdMaxDuty) != 0;
     configPrefs.end();
     return ok;
+  }
+
+  // Used by the existing set_wifi command and the I2C board's USB setup dialog.
+  static const char *saveWifiCommand(const JsonDocument &doc) {
+    if (strcmp(doc["adminPassword"] | "", CONFIG_ADMIN_PASSWORD)) return "bad_admin";
+    const String ssid = doc["ssid"] | "";
+    const String password = doc["password"] | "";
+    const String name = doc["apName"] | "";
+    if (ssid.isEmpty()) return "ssid_required";
+    Preferences prefs;
+    if (!prefs.begin("wifi", false)) return "nvs_open_failed";
+    const char *keys[] = {"ssid", "password", "apName"};
+    const String *values[] = {&ssid, &password, &name};
+    const int count = name.isEmpty() ? 2 : 3;
+    String previous[3];
+    bool existed[3];
+    for (int i = 0; i < count; ++i) {
+      existed[i] = prefs.isKey(keys[i]);
+      previous[i] = prefs.getString(keys[i]);
+      if (existed[i] && previous[i] == *values[i]) continue;
+      size_t written = prefs.putString(keys[i], *values[i]);
+      if (written == values[i]->length() && prefs.isKey(keys[i]) &&
+          prefs.getString(keys[i]) == *values[i]) continue;
+      bool restored = true;
+      for (int j = i; j >= 0; --j) {
+        if (existed[j]) {
+          size_t n = prefs.putString(keys[j], previous[j]);
+          restored &= n == previous[j].length() && prefs.isKey(keys[j]) &&
+                      prefs.getString(keys[j]) == previous[j];
+        } else if (prefs.isKey(keys[j])) {
+          restored &= prefs.remove(keys[j]);
+        }
+      }
+      return restored ? "nvs_write_failed" : "nvs_restore_failed";
+    }
+    return nullptr;
   }
 
   void processCommands(const String &msg, uint8_t channel = Comm::CH_WS)

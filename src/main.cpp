@@ -244,6 +244,9 @@ void serialTask(void *pvParameters) {
       // JSON cmd 行（{...}）與 WebSocket 共用同一個 router，回應走 SERIAL 通道；
       // 不受 serialMode 限制，USB 不需先連 WiFi 即可下 JSON 指令。
       if (line.startsWith("{")) {
+#if I2C_SLAVE_MODE
+        if (webServerHandler.usbWifiSetup(line)) continue;
+#endif
 #if COMPETITION_COMPETITOR
         if(!Student::submit(line, Comm::CH_SERIAL))Serial.println("{\"ok\":false,\"err\":\"queue_full\"}");
 #else
