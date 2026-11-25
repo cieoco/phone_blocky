@@ -21,6 +21,7 @@
 //   * 不得推送 WebSocket
 // 診斷一律走計數器，由主迴圈自行取用列印。
 
+#include "AccessoryOwner.h"
 #include "BlocklyFunctions.h"
 #include "CommandProcessor.h"
 #include "HardwareConfig.h"
@@ -55,6 +56,9 @@
 #define CMD_FUNC_SET 0x65     // [65][idx][0|1] 數位 ／ [65][idx][i16 BE] 類比
 #define CMD_FUNC_STATE_D 0x66 // [66] -> [gen][bitmap_hi][bitmap_lo]
 #define CMD_FUNC_STATE_A 0x67 // [67][page] -> [page][i16 BE x8]
+// 配件控制權（AccessoryOwner.h）：[68] -> [owner 0=本板 1=主控]；[68][1] 主控接手、[68][0] 主控交還。
+// 舊韌體回 BAD_CMD，主控據此知道這塊板子沒有控制權概念，維持舊行為。
+#define CMD_ACCESSORY_OWNER 0x68
 
 // 傳輸框架 CRC 相容開關。兩端必須一致——主機 i2cESP32 與從機 motorControl
 // 目前皆為 0（無任何 env 開啟），單邊硬啟用會讓整條匯流排失效。
@@ -269,6 +273,7 @@ public:
   // 主迴圈（jsonTask）每拍呼叫：把 callback 排進來的命令落地執行。
   // 動作類命令一律延後到這裡，因為底層會 Serial.printf，不能在 callback 跑。
   void service() {
+    serviceAccessoryOwner();
     if (suspended_) return;
     while (qTail_ != qHead_) {
       const PendingCmd c = queue_[qTail_];
@@ -312,6 +317,7 @@ private:
 
   CommandProcessor &proc_;
   bool suspended_ = false;
+  uint32_t ignoredWhileLocal_ = 0; // 本板控制配件期間被忽略的主控指令數（診斷用）
   TwoWire &wire_;
   BlocklyFunctions funcs_;
 
@@ -405,6 +411,7 @@ private:
     lastCommMs_ = millis();
     // checkLink() 用它區分「周邊卡住」與「這塊板子從來沒接過主機」。
     hasSeenMaster_ = true;
+    accessoryOwner().noteHostTraffic(lastCommMs_); // atomic，callback 內安全
     rxCount_++;
     lastCommand_ = rxBuffer_[0];
 
@@ -582,6 +589,15 @@ private:
       }
       break;
 
+    case CMD_ACCESSORY_OWNER: // [68] 讀取 ／ [68][0|1] 交還、接手
+      if (length >= 2) {
+        accessoryOwner().hostRequest(rxBuffer_[1] != 0);
+      }
+      txBuffer_[0] = accessoryOwner().owner();
+      txLength_ = 1;
+      txReady_ = true;
+      break;
+
     default:
       // 不適用本板的命令（0x20 四輪同步、0x24-0x2F 底盤位姿、
       // 0x40/0x41 氣壓與手臂、0x50 區塊分球器）一律 BAD_CMD——見 SDD §4.3。
@@ -747,6 +763,9 @@ private:
       return;
     }
     int16_t value = 0;
+    // 值後面可多帶 1 byte 旗標：bit0＝主控不在時把這個功能歸零（面板的「停止時
+    // 歸零」）。舊主控不帶這個 byte；舊韌體只看前面的長度，多一個 byte 不受影響。
+    uint8_t flags = 0;
     if (funcs_.isAnalog(idx)) {
       if (length < 4) {
         lastCmdUnknown_ = true;
@@ -754,11 +773,13 @@ private:
       }
       value = static_cast<int16_t>((static_cast<uint16_t>(rxBuffer_[2]) << 8) |
                                    rxBuffer_[3]);
+      if (length >= 5) flags = rxBuffer_[4];
     } else {
       value = (rxBuffer_[2] != 0) ? 1 : 0;
+      if (length >= 4) flags = rxBuffer_[3];
     }
     // 排隊而非直接寫：值的落地與 Blockly 直譯器同在主迴圈，避免與其讀取競態。
-    enqueue(CMD_FUNC_SET, idx, 0, static_cast<float>(value));
+    enqueue(CMD_FUNC_SET, idx, flags, static_cast<float>(value));
   }
 
   // [66] -> [gen][bitmap_hi][bitmap_lo]，共 5 bytes（含框架）。
@@ -813,12 +834,41 @@ private:
   }
 
   // 主迴圈端：此處允許 Serial 與較長的執行時間。
+  // 控制權換人時，停掉舊控制者留下的輸出（AccessoryOwner.h）。
+  void serviceAccessoryOwner() {
+    const auto change = accessoryOwner().service(millis(), proc_.hostPhaseOwnsOutputs());
+    if (change == AccessoryOwner::BecameHost) {
+      proc_.accessoryOwnerChanged(true);
+    } else if (change == AccessoryOwner::BecameLocal) {
+      const uint16_t mask = accessoryOwner().takeZeroOnLoss();
+      for (uint8_t i = 0; i < BlocklyFunctions::kMaxFunctions; ++i) {
+        if (mask & (1u << i)) funcs_.setValue(i, 0);
+      }
+      proc_.accessoryOwnerChanged(false);
+    }
+  }
+
+  // 本板自己控制配件時，主控送來的配件／馬達指令一律忽略（停止類除外）。
+  static bool accessoryCommand(uint8_t cmd) {
+    return cmd == CMD_FUNC_SET || cmd == CMD_BENCH_SERVO || cmd == CMD_BENCH_PWM ||
+           cmd == CMD_SET_MODE || cmd == CMD_SET_SPEED || cmd == CMD_SET_POSITION ||
+           cmd == CMD_MOTOR_HOME;
+  }
+
   void apply(const PendingCmd &c) {
+    if (c.cmd == CMD_FUNC_SET &&
+        proc_.acceptPhaseValue(c.motor, static_cast<int16_t>(c.value), c.received)) {
+      return; // 雙階段任務的系統槽與階段管制，不受控制權影響
+    }
+    if (accessoryCommand(c.cmd) && !accessoryOwner().hostOwns()) {
+      ignoredWhileLocal_++;
+      return;
+    }
     switch (c.cmd) {
     case CMD_FUNC_SET:
       // 主迴圈落地：此時 Blockly 直譯器不會同時讀取，無競態。
-      if (proc_.acceptPhaseValue(c.motor, static_cast<int16_t>(c.value), c.received)) break;
       funcs_.setValue(c.motor, static_cast<int16_t>(c.value));
+      accessoryOwner().markZeroOnLoss(c.motor, (c.mode & 0x01) && c.value != 0.0f);
       break;
     case CMD_SET_MODE:
       proc_.i2cSetMode(c.motor, c.mode);

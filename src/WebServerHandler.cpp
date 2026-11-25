@@ -281,6 +281,8 @@ void WebServerHandler::stopAllMotors() {
 #if I2C_SLAVE_MODE
   // Closing the editor is independent of the host phone and its I2C lease.
   if (cmdProcessor.hostPhaseOwnsOutputs()) return;
+  // 配件交給主控時，關掉本板網頁不影響主控正在操作的輸出。
+  if (accessoryOwner().hostOwns()) return;
 #endif
   Serial.println("[WebSocket] 連接中斷，停止所有馬達");
   String stopCommand = "{\"cmd\":\"stop\"}";

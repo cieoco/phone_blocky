@@ -7,6 +7,7 @@
 #include <memory>
 #include <ArduinoJson.h>
 #include <Preferences.h>
+#include "AccessoryOwner.h"
 #include "PWMManager.h"
 #include "MotorController.h"
 #include "ServoController.h"
@@ -1404,6 +1405,57 @@ public:
     i2cStatsProvider = provider;
   }
 
+  // ── 配件控制權（AccessoryOwner.h）───────────────────────────────────
+  // 會直接驅動輸出的本板網頁指令：搖桿、硬體測試的馬達／舵機／輸出、單一馬達指令。
+  // 「stop」不在其中：停止永遠可以按。
+  static bool localDirectCommand(const char *mode, const JsonDocument &doc)
+  {
+    if (strcmp(mode, "joy") == 0) return true;
+    if (strcmp(mode, "hardwareTest") == 0) {
+      const char *test = doc["test"] | "";
+      const char *type = doc["type"] | "";
+      for (const char *t : {"motorControl", "outputTest", "servoTest"}) {
+        if (strcmp(test, t) == 0 || strcmp(type, t) == 0) return true;
+      }
+      return false;
+    }
+    if (*mode) return false;
+    const char *cmd = doc["cmd"] | "";
+    for (const char *c : {"pwm", "servo", "move_to", "move_by", "speed", "zero",
+                          "digitalWrite", "analogWrite"}) {
+      if (strcmp(cmd, c) == 0) return true;
+    }
+    return false;
+  }
+
+  // 搖桿頁每秒送很多筆，拒絕訊息每秒最多回一次，避免洗版。
+  void noteHostOwnsAccessories()
+  {
+    static uint32_t lastNotice = 0;
+    const uint32_t now = millis();
+    if (lastNotice && now - lastNotice < 1000) return;
+    lastNotice = now;
+    sendError("host_owns_accessories");
+  }
+
+  // 由 I2CSlaveBridge（主迴圈）在控制權換人時呼叫。
+  void accessoryOwnerChanged(bool toHost)
+  {
+    if (toHost) {
+      // 本板網頁的搖桿值歸零；沒有程式在跑時，停下本板網頁驅動中的馬達。
+      x1Value = y1Value = x2Value = y2Value = 0;
+      Button1_value = Button2_value = 0;
+      Action3_value = Action4_value = 0;
+      M3_value = M4_value = 0;
+      M3A_value = M4A_value = 0;
+      if (setupCommands.empty() && loopCommands.empty() && !phased) stopAllRuntime();
+    } else {
+      // 主控交還或失聯：停下主控驅動中的馬達；學生的程式照常執行，舵機維持角度。
+      stopAllRuntime();
+    }
+    Serial.printf("[ACCESSORY] owner -> %s\n", toHost ? "host" : "local");
+  }
+
   // ── I2C 從機橋接介面（docs/i2c_slave_sdd.md §8.1）─────────────────────
   // 這組方法一律由 jsonTask（主迴圈）呼叫，**不得**在 I2C callback 內執行——
   // 底層的 startMotorPositionMove / zeroMotorPosition 會 Serial.printf，而
@@ -2318,6 +2370,13 @@ public:
     CommandTranslator::translate(doc);
 
     const char *mode = doc["mode"] | "";
+    // 配件交給主控時，本板網頁的直接操控暫停（AccessoryOwner.h）；
+    // Blockly 編寫、存檔、執行、停止與各種讀值照常。
+    if (channel == Comm::CH_WS && accessoryOwner().hostOwns() && localDirectCommand(mode, doc))
+    {
+      noteHostOwnsAccessories();
+      return;
+    }
     if (strcmp(mode, "joy") == 0)
     {
       auto toInt = [](JsonVariantConst v) {

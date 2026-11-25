@@ -60,6 +60,23 @@ public:
   // static 讓外部可用 sendJsonResponse
   static WebServerHandler *instance;
 
+  // 配件控制權狀態，給本板網頁的提示列（data/accessory_owner.js）。
+  String accessoryOwnerJson() {
+#if I2C_SLAVE_MODE
+    const uint32_t now = millis();
+    String s = "{\"supported\":true,\"owner\":\"";
+    s += accessoryOwner().hostOwns() ? "host" : "local";
+    s += "\",\"host_present\":";
+    s += accessoryOwner().hostPresent(now) ? "true" : "false";
+    s += ",\"match\":";
+    s += cmdProcessor.hostPhaseOwnsOutputs() ? "true" : "false";
+    s += "}";
+    return s;
+#else
+    return "{\"supported\":false}";
+#endif
+  }
+
   WebServerHandler(CommandProcessor &processor)
       : server(80), ws("/ws"), cmdProcessor(processor) {
     instance = this;
@@ -333,6 +350,45 @@ public:
         [this](AsyncWebServerRequest *request, uint8_t *data, size_t len,
                size_t index,
                size_t total) { handleMotorPIDApply(request, data, len); });
+
+    // 配件控制權（AccessoryOwner.h）：本板網頁的「交給主控／收回」。
+    // 網頁每 1.5 秒讀一次狀態，主控那邊的切換也會反映在這裡。
+    server.on("/api/accessory-owner", HTTP_GET,
+              [this](AsyncWebServerRequest *r) {
+                AsyncWebServerResponse *response =
+                    r->beginResponse(200, "application/json", accessoryOwnerJson());
+                response->addHeader("Cache-Control", "no-store");
+                r->send(response);
+              });
+    server.on(
+        "/api/accessory-owner", HTTP_POST,
+        [](AsyncWebServerRequest *r) {}, NULL,
+        [this](AsyncWebServerRequest *r, uint8_t *data, size_t len,
+               size_t index, size_t total) {
+          StaticJsonDocument<64> d;
+          if (index != 0 || len != total || deserializeJson(d, data, len)) {
+            r->send(400, "application/json", "{\"ok\":false,\"error\":\"bad_request\"}");
+            return;
+          }
+          const char *owner = d["owner"] | "";
+#if I2C_SLAVE_MODE
+          if (strcmp(owner, "host") != 0 && strcmp(owner, "local") != 0) {
+            r->send(400, "application/json", "{\"ok\":false,\"error\":\"bad_owner\"}");
+            return;
+          }
+          const char *error = accessoryOwner().webRequest(
+              strcmp(owner, "host") == 0, millis(), cmdProcessor.hostPhaseOwnsOutputs());
+          if (error) {
+            r->send(409, "application/json",
+                    String("{\"ok\":false,\"error\":\"") + error + "\"}");
+            return;
+          }
+          r->send(200, "application/json", "{\"ok\":true}");
+#else
+          (void)owner;
+          r->send(409, "application/json", "{\"ok\":false,\"error\":\"unsupported\"}");
+#endif
+        });
 
     // 已儲存程式 (Blockly + AI 共用 NVS)
     //
