@@ -242,6 +242,9 @@ private:
   float m4_integral = 0;
   float m4_lastError = 0;
 
+  // HTTP posts the request; the motor loop checks ownership again before enabling PWM.
+  struct SysIdRequest { int16_t duty; uint8_t motor; bool stop; };
+  std::atomic<SysIdRequest> pendingSysId{SysIdRequest{}};
   bool sysIdActive = false;
   int sysIdMotor = 0;
   int sysIdVoltage = 0;
@@ -1442,13 +1445,15 @@ public:
   void accessoryOwnerChanged(bool toHost)
   {
     if (toHost) {
+      pendingSysId.store(SysIdRequest{});
+      if (sysIdActive) stopSysId();
       // 本板網頁的搖桿值歸零；沒有程式在跑時，停下本板網頁驅動中的馬達。
       x1Value = y1Value = x2Value = y2Value = 0;
       Button1_value = Button2_value = 0;
       Action3_value = Action4_value = 0;
       M3_value = M4_value = 0;
       M3A_value = M4A_value = 0;
-      if (setupCommands.empty() && loopCommands.empty() && !phased) stopAllRuntime();
+      stopAllRuntime();
     } else {
       // 主控交還或失聯：停下主控驅動中的馬達；學生的程式照常執行，舵機維持角度。
       stopAllRuntime();
@@ -1871,6 +1876,18 @@ public:
     settleDeg = holdSettleDeg; ki = holdKi; maxDuty = holdMaxDuty;
   }
 
+  bool requestSysId(int motor, int voltage, bool start) {
+    if (start && (accessoryOwner().hostOwns() || motor < 3 || motor > 4 || !encoder)) return false;
+#if I2C_SLAVE_MODE
+    pendingSysId.store({static_cast<int16_t>(constrain(voltage,-255,255)),
+                        static_cast<uint8_t>(motor), !start});
+#else
+    if (start) startSysId(motor,voltage);
+    else stopSysId();
+#endif
+    return true;
+  }
+
   void startSysId(int motor, int voltage)
   {
     if (motor < 3 || motor > 4 || !encoder) return;
@@ -2131,6 +2148,12 @@ public:
     // 高速擷取緩存的 start/stop/回傳一律在此情境（motor task）消化，與取樣同一任務無競爭。
     serviceChartBuffer(now);
 
+#if I2C_SLAVE_MODE
+    const auto request = pendingSysId.exchange(SysIdRequest{});
+    if (request.stop && sysIdActive) stopSysId();
+    if (!request.stop && request.motor && !accessoryOwner().hostOwns())
+      startSysId(request.motor,request.duty);
+#endif
     if (sysIdActive) {
       if (now - sysIdStartTime < DEFAULT_SYSID_DURATION_MS) {
         motorCtrl.pwmSigned(sysIdMotor, sysIdVoltage);

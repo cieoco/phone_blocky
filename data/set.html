@@ -3,7 +3,7 @@
 
 <head>
   <script src="competition_client.js?v=20261104-simple"></script>
-  <script src="accessory_owner.js?v=20261126"></script>
+  <script src="accessory_owner.js?v=20261126b"></script>
   <meta charset="UTF-8">
   <title>📡 相關設定</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -765,7 +765,11 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ motor: motor, voltage: voltage, start: true })
         })
-          .then(response => response.text())
+          .then(async response => {
+            const text = await response.text();
+            if (!response.ok) throw Error(text);
+            return text;
+          })
           .then(text => {
             console.log(text);
             // 開始網頁倒數

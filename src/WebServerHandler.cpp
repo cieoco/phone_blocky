@@ -226,13 +226,11 @@ void WebServerHandler::handleMotorSysIdPost(AsyncWebServerRequest *request,
   int voltage = doc["voltage"] | 100;
   bool start = doc["start"] | false;
 
-  if (start) {
-    cmdProcessor.startSysId(motor, voltage);
-    request->send(200, "text/plain", "SysId 測試已啟動");
-  } else {
-    cmdProcessor.stopSysId();
-    request->send(200, "text/plain", "SysId 測試已停止");
+  if (!cmdProcessor.requestSysId(motor, voltage, start)) {
+    request->send(409, "text/plain", "請先收回配件，並選擇 M3 或 M4");
+    return;
   }
+  request->send(200, "text/plain", start ? "SysId 測試已啟動" : "SysId 測試已停止");
 }
 
 void WebServerHandler::handleMotorSysIdResultsGet(

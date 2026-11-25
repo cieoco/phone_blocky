@@ -46,5 +46,10 @@ int main(){
   assert(m.service(500,true)==AccessoryOwner::Same);
   m.noteHostTraffic(600);
   assert(m.service(600,false)==AccessoryOwner::Same && m.hostOwns());
+  assert(!a.hostOwns());
+  assert(a.allowsOutput(true,true));    // Bench PWM or a marked motor stop.
+  assert(!a.allowsOutput(true,false));
+  assert(!a.allowsOutput(false,true));  // An angle of zero is still a servo motion.
+  assert(m.allowsOutput(false,true));   // The actual owner may set that angle.
   puts("AccessoryOwner OK");
 }

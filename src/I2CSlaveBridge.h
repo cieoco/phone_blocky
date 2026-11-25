@@ -860,7 +860,8 @@ private:
         proc_.acceptPhaseValue(c.motor, static_cast<int16_t>(c.value), c.received)) {
       return; // 雙階段任務的系統槽與階段管制，不受控制權影響
     }
-    if (accessoryCommand(c.cmd) && !accessoryOwner().hostOwns()) {
+    const bool stopCapable = c.cmd == CMD_BENCH_PWM || (c.cmd == CMD_FUNC_SET && (c.mode & 1));
+    if (accessoryCommand(c.cmd) && !accessoryOwner().allowsOutput(stopCapable,c.value == 0)) {
       ignoredWhileLocal_++;
       return;
     }

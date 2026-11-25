@@ -27,6 +27,9 @@ public:
   static constexpr uint32_t kHostSilenceMs = 3000;
 
   bool hostOwns() const { return owner_.load() == Host; }
+  bool allowsOutput(bool stopCapable, bool zero) const {
+    return hostOwns() || (stopCapable && zero);
+  }
   uint8_t owner() const { return owner_.load(); }
 
   // I2C callback：任何一筆主控交易都算主控在線（主控每 500 ms 至少輪詢一次）。
