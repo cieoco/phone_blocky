@@ -74,6 +74,11 @@ const root = path.resolve(__dirname, '..');
     const unlocked = await page.evaluate(() => [...document.querySelectorAll('input[type=range]')].every(el => !el.disabled));
     assert.equal(unlocked, true, 'sliders restored after reclaim');
 
+    state = {...state,owner:'host',host_present:true};
+    await page.goto('http://blocky.test/set.html');
+    await page.waitForFunction(()=>document.getElementById('sysid_btn')?.disabled);
+    state = {...state,owner:'local'}; await wait();
+    assert.equal(await page.locator('#sysid_btn').isDisabled(),false);
     state = null; await wait();
     assert.equal(await shown(), false, 'old firmware: no bar');
     assert.deepEqual(errors, []);
