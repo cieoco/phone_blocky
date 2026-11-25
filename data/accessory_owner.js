@@ -67,8 +67,8 @@
   async function refresh() {
     try {
       const r = await fetch('/api/accessory-owner', { cache: 'no-store' });
-      if (r.status === 404) return; // 舊韌體或桌上版：沒有這個功能
-      if (r.ok) state = await r.json();
+      if (r.status === 404) state = null;
+      else if (r.ok) state = await r.json();
     } catch (_) { /* 連線短暫中斷，下次再讀 */ }
     render();
   }
