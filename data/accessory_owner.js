@@ -58,8 +58,8 @@
     bar.style.display = 'flex';
     bar.style.background = hostOwns ? '#7a4b00' : '#1f3b5a';
     text.textContent = notice || (hostOwns
-      ? '配件已交給主控：本頁的馬達、舵機直接操控暫停。Blockly 程式照常編寫、存檔、執行。'
-      : '主控已連線，配件目前由本板控制。');
+      ? '配件已交給主控，Blockly 板 Wi-Fi 將關閉。要再編輯，請在主控面板按「交還 Blockly 板」。'
+      : '主控已連線。請先將積木儲存到 ESP32，交給主控後 Blockly 板 Wi-Fi 將關閉。');
     button.textContent = hostOwns ? (state.match ? '任務進行中' : '收回') : '交給主控';
     button.disabled = busy || (hostOwns && state.match);
   }
@@ -85,7 +85,7 @@
       const d = await r.json().catch(() => ({}));
       if (!r.ok) notice = errors[d.error] || '切換失敗，請再試一次。';
     } catch (_) {
-      notice = '連線中斷，請再試一次。';
+      notice = 'Blockly 連線已中斷，請在主控面板確認配件狀態。';
     }
     busy = false;
     render();

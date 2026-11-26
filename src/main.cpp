@@ -66,7 +66,6 @@ I2CSlaveBridge i2cBridge(cmdProcessor);
 //   EXP PRIO 24                        -> 對照組（WiFi 仍未啟動）
 //   EXP WIFI ON                        -> 實驗組（WiFi + 高優先權）
 //   EXP PRIO 20                        -> SDD 記錄的失效組態
-static bool expWifiStarted = false;
 
 static void expReportI2cTaskPriority(const char *tag) {
   TaskHandle_t handle = xTaskGetHandle("i2c_slave_task");
@@ -109,6 +108,10 @@ static void expHandleCommand(const String &line) {
     ESP.restart();
     return;
   }
+  if (accessoryOwner().hostOwns() && (upper == "WIFI ON" || upper.startsWith("WIFI STA "))) {
+    Serial.println("[EXP] Release accessories on the host before enabling Blockly Wi-Fi.");
+    return;
+  }
   if (upper.startsWith("WIFI STA ")) {
     // 憑證由序列指令帶入，不寫進原始碼。純 STA、不起 AP 與 Web 伺服器，
     // 目的是單獨隔離出 WiFi task 對 i2c_slave_task 的排程影響。
@@ -131,7 +134,6 @@ static void expHandleCommand(const String &line) {
       delay(200);
     }
     if (WiFi.status() == WL_CONNECTED) {
-      expWifiStarted = true;
       Serial.printf("[EXP] STA 已連線 ip=%s rssi=%d\n",
                     WiFi.localIP().toString().c_str(), (int)WiFi.RSSI());
     } else {
@@ -141,18 +143,14 @@ static void expHandleCommand(const String &line) {
     return;
   }
   if (upper == "WIFI ON") {
-    // 不設「已啟動就忽略」的守衛：EXP WIFI STA 也會把 expWifiStarted 設起來，
-    // 擋掉這裡就永遠升級不到 AP_STA + Web 伺服器的完整堆疊。實驗腳本因此量到
-    // 「標示為完整堆疊、實際只有純 STA」的假數據，兩輪都被騙。
+    // 實驗可從純 STA 切換到 AP、STA 與完整網頁服務。
     Serial.println("[EXP] === 啟動 WiFi + Web 伺服器（完整堆疊）===");
     webServerHandler.begin();
-    expWifiStarted = true;
     expReportI2cTaskPriority("WiFi 啟動後");
     return;
   }
   if (upper == "WIFI OFF") {
     WiFi.mode(WIFI_OFF);
-    expWifiStarted = false;
     Serial.println("[EXP] WiFi 已關閉（Web 伺服器物件仍在，但無流量）");
     return;
   }
@@ -164,7 +162,7 @@ static void expHandleCommand(const String &line) {
   }
   if (upper == "STATUS") {
     Serial.printf("[EXP] wifi_started=%d wifi_mode=%d sta_connected=%d rssi=%d\n",
-                  expWifiStarted ? 1 : 0, (int)WiFi.getMode(),
+                  WiFi.getMode() != WIFI_OFF ? 1 : 0, (int)WiFi.getMode(),
                   WiFi.status() == WL_CONNECTED ? 1 : 0, (int)WiFi.RSSI());
     expReportI2cTaskPriority("目前");
     I2CSlaveBridge::Stats st = i2cBridge.getStats();
@@ -449,11 +447,10 @@ void setup() {
   // （set.html 存完就 ESP.restart()）、按重置、拔電都算。修正前唯一的救法是
   // 接電腦下序列指令，這與「完全不用電腦就能生成子系統」直接矛盾。
   //
-  // AP/STA 的行為維持原樣，一行沒改：begin() 一律 WIFI_AP_STA，AP 無條件啟動，
+  // 開機提供 AP 與 STA，交給主控後由 wifiTick() 暫停網路，交還即恢復。
   // 有憑證才嘗試 STA、逾時 10 秒，連不上就只剩 AP。
   Serial.println("[初始化] Web 伺服器（從機模式共存）...");
   webServerHandler.begin();
-  expWifiStarted = true; // 讓 EXP STATUS 如實回報，不是「沒人叫過」
 
 #if BLOCKLY_FUNC_DEMO
   // 示範功能表：只在沒有任何存檔程式時才有意義，用來單獨驗證主機端路徑。

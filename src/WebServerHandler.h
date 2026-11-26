@@ -37,12 +37,76 @@ private:
   unsigned long staRetryAt = 0;        // 下次重試的時刻（0 = 無待辦）
   unsigned long staRetryBackoff = 0;   // 目前退避間隔
   bool staWasConnected = false;        // 用來只在狀態「轉變」時印 log
+#if I2C_SLAVE_MODE
+  bool accessoryRadioSuspended = false;
+  uint32_t radioRetryAt = 0;
+#endif
   unsigned long restartAt = 0;         // 延遲重開機（0 = 不重開）
   String broadcastApName;              // softAP() 實際用的名稱（開機時定案）
 
   static constexpr unsigned long STA_RETRY_MIN_MS = 5000;
   static constexpr unsigned long STA_RETRY_MAX_MS = 60000;
   static constexpr size_t kMaxSsidBytes = 32;   // 802.11 SSID 上限，超過 softAP() 直接失敗
+
+  bool startAccessPoint() {
+    String apName = buildBroadcastAPName();
+
+    // 啟動 AP，設定更多參數確保相容性
+    const char *apPassword = CONFIG_AP_PASSWORD;
+    if (apPassword == nullptr || strlen(apPassword) == 0) {
+      apPassword = "12345678";
+    }
+    bool apResult = WiFi.softAP(apName.c_str(), apPassword, Student::channel(), 0, 4);
+    if (apResult) {
+      // 記下「實際廣播出去的是哪個名字」。AP 名稱在這裡定案之後就不再更動
+      // （重設 softAP 會把學生已連上的手機踢掉），所以 /api/wifi 必須回報
+      // 這個值，而不是重新組一次 —— 否則背景重連成功後，網頁上寫的名字
+      // 會和手機清單上看到的不一樣。
+      broadcastApName = apName;
+      Serial.printf("AP 啟動成功 - Name: %s（%u bytes）\n", apName.c_str(),
+                    (unsigned)apName.length());
+      Serial.print("AP IP: ");
+      Serial.println(WiFi.softAPIP());
+      Serial.printf("AP MAC: %s\n", WiFi.softAPmacAddress().c_str());
+    } else {
+      Serial.printf("AP 啟動失敗！name=%s（%u bytes，上限 %u）\n",
+                    apName.c_str(), (unsigned)apName.length(),
+                    (unsigned)kMaxSsidBytes);
+    }
+    return apResult;
+  }
+
+#if I2C_SLAVE_MODE
+  // Runs on the networking loop, outside I2C callbacks and the program executor.
+  bool syncAccessoryRadio(uint32_t now) {
+    const bool held = accessoryOwner().hostOwns();
+    if (!held && !accessoryRadioSuspended) return false;
+    if (!accessoryRadioSuspended) {
+      accessoryRadioSuspended = true;
+      ws.closeAll();
+      server.end();
+      WiFi.setAutoReconnect(false);
+      staWasConnected = false;
+      staRetryAt = 0;
+    }
+    if (radioRetryAt && int32_t(now - radioRetryAt) < 0) return true;
+    radioRetryAt = 0;
+    if (held) {
+      if (WiFi.getMode() != WIFI_OFF && !WiFi.mode(WIFI_OFF)) radioRetryAt = now + 1000;
+      return true;
+    }
+    if (!WiFi.mode(WIFI_AP_STA) || !startAccessPoint()) {
+      radioRetryAt = now + 1000;
+      return true;
+    }
+    server.begin();  // Reuse the existing routes and WebSocket handler.
+    WiFi.setAutoReconnect(true);
+    staRetryBackoff = 0;
+    staRetryAt = now ? now : 1;
+    accessoryRadioSuspended = false;
+    return false;
+  }
+#endif
 
   // NVS 寫入驗證（CLAUDE.md 強制規範 #5）。
   //
@@ -279,33 +343,7 @@ public:
                      "（本韌體目前不支援無密碼的開放網路）");
     }
 
-    // 啟動 AP
-
-    // 名稱組法（含 STA 連上時的精簡格式與 32 bytes 上限）見 buildBroadcastAPName()
-    String apName = buildBroadcastAPName();
-
-    // 啟動 AP，設定更多參數確保相容性
-    const char *apPassword = CONFIG_AP_PASSWORD;
-    if (apPassword == nullptr || strlen(apPassword) == 0) {
-      apPassword = "12345678";
-    }
-    bool apResult = WiFi.softAP(apName.c_str(), apPassword, Student::channel(), 0, 4);
-    if (apResult) {
-      // 記下「實際廣播出去的是哪個名字」。AP 名稱在這裡定案之後就不再更動
-      // （重設 softAP 會把學生已連上的手機踢掉），所以 /api/wifi 必須回報
-      // 這個值，而不是重新組一次 —— 否則背景重連成功後，網頁上寫的名字
-      // 會和手機清單上看到的不一樣。
-      broadcastApName = apName;
-      Serial.printf("AP 啟動成功 - Name: %s（%u bytes）\n", apName.c_str(),
-                    (unsigned)apName.length());
-      Serial.print("AP IP: ");
-      Serial.println(WiFi.softAPIP());
-      Serial.printf("AP MAC: %s\n", WiFi.softAPmacAddress().c_str());
-    } else {
-      Serial.printf("AP 啟動失敗！name=%s（%u bytes，上限 %u）\n",
-                    apName.c_str(), (unsigned)apName.length(),
-                    (unsigned)kMaxSsidBytes);
-    }
+    startAccessPoint();
 
     // 系統重啟API
     server.on("/api/system/restart", HTTP_POST,
@@ -700,6 +738,9 @@ public:
       ESP.restart();
     }
 
+#if I2C_SLAVE_MODE
+    if (syncAccessoryRadio(now)) return;
+#endif
     if (Student::paired() || Student::managed() || staSsid.length() == 0 || staPassword.length() == 0) return;
 
     if (WiFi.status() == WL_CONNECTED) {
@@ -756,11 +797,13 @@ public:
     reply["protocol"] = 1;
     reply["id"] = request["id"];
     reply["boot_id"] = bootId;
-    reply["mode"] = "sta";
+    const bool hostOwned = accessoryOwner().hostOwns();
+    reply["mode"] = hostOwned ? "accessory_host" : "sta";
     const char *error = nullptr;
     if (save) {
       if (strcmp(request["board"] | "", "phone_blocky")) error = "wrong_board";
       else if (cmdProcessor.hostPhaseOwnsOutputs()) error = "match_active";
+      else if (hostOwned) error = "accessory_host";
       else if (!strlen(request["password"] | "")) error = "password_required";
       else error = CommandProcessor::saveWifiCommand(request);
     }
