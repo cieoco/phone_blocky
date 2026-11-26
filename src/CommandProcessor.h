@@ -118,6 +118,9 @@ struct BlocklyProcedure {
 class CommandProcessor
 {
 private:
+#if I2C_SLAVE_MODE
+  std::atomic<uint32_t> networkReloadAt{0};
+#endif
   enum MotorRunMode {
     MOTOR_MODE_IDLE,
     MOTOR_MODE_PWM,
@@ -1291,15 +1294,25 @@ private:
       sendConfig();
 
     } else if (strcmp(cmd, "set_wifi") == 0) {
+#if I2C_SLAVE_MODE
+      if (const char *error = networkSettingsError()) { sendError(error); return; }
+#endif
       if (const char *error = saveWifiCommand(doc)) {
         sendError(error);
       } else {
         sendOk();
+#if I2C_SLAVE_MODE
+        scheduleNetworkReload();
+#else
         delay(500);
         ESP.restart();
+#endif
       }
 
     } else if (strcmp(cmd, "set_name") == 0) {
+#if I2C_SLAVE_MODE
+      if (const char *error = networkSettingsError()) { sendError(error); return; }
+#endif
       // 只寫控制板（AP）名稱後重啟
       if (strcmp(doc["adminPassword"] | "", CONFIG_ADMIN_PASSWORD) != 0) {
         sendError("bad_admin");
@@ -1319,8 +1332,12 @@ private:
       wifiPrefs.end();
       if (ok) {
         sendOk();
+#if I2C_SLAVE_MODE
+        scheduleNetworkReload();
+#else
         delay(500);
         ESP.restart();
+#endif
       } else {
         sendError("nvs_write_failed");
       }
@@ -3513,6 +3530,20 @@ public:
   // jsonTask 每拍（10ms）呼叫一次：整段 loop 跑完一圈，與 repeat / while 本體的執行方式一致。
   // （舊版每拍只跑一條，loop 有 N 個積木就額外多出 N×10ms，放進 repeat 前後時序不同。）
   // 指令之間由 executeCommandList 維持控制節拍，不會因一圈很長而餓死角度控制。
+#if I2C_SLAVE_MODE
+  const char *networkSettingsError() {
+    if (hostPhaseOwnsOutputs()) return "match_active";
+    return accessoryOwner().hostOwns() ? "accessory_host" : nullptr;
+  }
+  void scheduleNetworkReload(uint32_t delayMs = 800) {
+    uint32_t due = millis() + delayMs;
+    networkReloadAt.store(due ? due : 1);
+  }
+  bool takeNetworkReload(uint32_t now) {
+    uint32_t due = networkReloadAt.load();
+    return due && int32_t(now - due) >= 0 && networkReloadAt.compare_exchange_strong(due, 0);
+  }
+#endif
   bool hostPhaseOwnsOutputs() {
     portENTER_CRITICAL(&phaseMux);
     const bool owned = phasePage[4] != 0 && (static_cast<uint16_t>(phasePage[5]) >> 14) != 0;

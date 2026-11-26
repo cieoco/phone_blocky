@@ -12,6 +12,7 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include <cstring>
+#include <mutex>
 
 class WebServerHandler {
 private:
@@ -38,10 +39,11 @@ private:
   unsigned long staRetryBackoff = 0;   // 目前退避間隔
   bool staWasConnected = false;        // 用來只在狀態「轉變」時印 log
 #if I2C_SLAVE_MODE
+  std::mutex networkStateMutex; // Network loop writes, HTTP and USB read.
   bool accessoryRadioSuspended = false;
   uint32_t radioRetryAt = 0;
 #endif
-  unsigned long restartAt = 0;         // 延遲重開機（0 = 不重開）
+  std::atomic<uint32_t> restartAt{0};         // 延遲重開機（0 = 不重開）
   String broadcastApName;              // softAP() 實際用的名稱（開機時定案）
 
   static constexpr unsigned long STA_RETRY_MIN_MS = 5000;
@@ -62,7 +64,12 @@ private:
       // （重設 softAP 會把學生已連上的手機踢掉），所以 /api/wifi 必須回報
       // 這個值，而不是重新組一次 —— 否則背景重連成功後，網頁上寫的名字
       // 會和手機清單上看到的不一樣。
-      broadcastApName = apName;
+      {
+#if I2C_SLAVE_MODE
+        std::lock_guard<std::mutex> lock(networkStateMutex);
+#endif
+        broadcastApName = apName;
+      }
       Serial.printf("AP 啟動成功 - Name: %s（%u bytes）\n", apName.c_str(),
                     (unsigned)apName.length());
       Serial.print("AP IP: ");
@@ -77,6 +84,35 @@ private:
   }
 
 #if I2C_SLAVE_MODE
+  bool rejectNetworkSettings(AsyncWebServerRequest *request) {
+    if (!cmdProcessor.networkSettingsError()) return false;
+    request->send(409, "text/plain; charset=utf-8", "請先結束任務並交還 Blockly 板，再修改網路設定。");
+    return true;
+  }
+
+  // Apply stored settings on the network loop. The student program and I2C keep running.
+  void reloadNetworkSettings(uint32_t now) {
+    Preferences stored;
+    if (!stored.begin("wifi", true)) { cmdProcessor.scheduleNetworkReload(1000); return; }
+    const String ssid = stored.getString("ssid", staSsid);
+    const String password = stored.getString("password", staPassword);
+    stored.end();
+    {
+      std::lock_guard<std::mutex> lock(networkStateMutex);
+      staSsid = ssid;
+      staPassword = password;
+    }
+    WiFi.disconnect(false, false);
+    staWasConnected = false;
+    staRetryAt = staRetryBackoff = 0;
+    if (!startAccessPoint()) cmdProcessor.scheduleNetworkReload(1000);
+    if (!ssid.isEmpty() && !password.isEmpty()) {
+      WiFi.begin(ssid.c_str(), password.c_str());
+      staRetryBackoff = STA_RETRY_MIN_MS;
+      staRetryAt = now + staRetryBackoff;
+    }
+  }
+
   // Runs on the networking loop, outside I2C callbacks and the program executor.
   bool syncAccessoryRadio(uint32_t now) {
     const bool held = accessoryOwner().hostOwns();
@@ -505,7 +541,12 @@ public:
       // STA 連上時 broadcast 會是「末四碼-IP」的精簡格式，兩者本來就不同，
       // 所以兩個都回報，使用者才對得起來。
       ap["name"] = savedApName.length() > 0 ? savedApName : getDefaultAPName();
-      ap["broadcast"] = broadcastApName;
+      {
+#if I2C_SLAVE_MODE
+        std::lock_guard<std::mutex> lock(networkStateMutex);
+#endif
+        ap["broadcast"] = broadcastApName;
+      }
       ap["ip"] = WiFi.softAPIP().toString();
       ap["clients"] = WiFi.softAPgetStationNum();
       String out;
@@ -530,6 +571,9 @@ public:
     // 新增 WiFi 設定 POST handler
     server.on("/setwifi", HTTP_POST, [this](AsyncWebServerRequest *request) {
       Student::MutationGuard guard;if(!guard.allowed()){request->send(409,"application/json","{\"err\":\"competition_locked\"}");return;}
+#if I2C_SLAVE_MODE
+      if (rejectNetworkSettings(request)) return;
+#endif
       const String ssid = request->arg("ssid");
       const String password = request->arg("password");
       const String apName = request->arg("name");
@@ -565,15 +609,16 @@ public:
 
       Serial.printf("[WiFi] 設定已儲存 ssid=%s（密碼 %u 字元）\n", ssid.c_str(),
                     (unsigned)password.length());
-      request->send(200, "text/html; charset=utf-8",
-                    "WiFi 設定已儲存，裝置即將重啟...");
-      scheduleRestart(800);   // 不在 async callback 裡 delay + restart
+      finishNetworkSettings(request);
     });
 
     // 新增僅設定控制板名稱 POST handler
     server.on("/setnameonly", HTTP_POST,
               [this](AsyncWebServerRequest *request) {
                 Student::MutationGuard guard;if(!guard.allowed()){request->send(409,"application/json","{\"err\":\"competition_locked\"}");return;}
+#if I2C_SLAVE_MODE
+                if (rejectNetworkSettings(request)) return;
+#endif
                 String apName = request->arg("name");
                 if (apName.length() > 0) {
                   // 規範 #5：寫入要驗證，失敗不得回報成功、也不重開機
@@ -592,9 +637,7 @@ public:
                                   "裝置不會重啟，原本的名稱保持不變。");
                     return;
                   }
-                  request->send(200, "text/html; charset=utf-8",
-                                "控制板名稱已儲存，裝置即將重啟...");
-                  scheduleRestart(800);
+                  finishNetworkSettings(request);
                 } else {
                   request->send(400, "text/html; charset=utf-8",
                                 "錯誤：控制板名稱不能為空");
@@ -685,9 +728,10 @@ public:
 
   // 讀取 AP 名稱
   String getAPName() {
-    preferences.begin("wifi", true);
-    String apName = preferences.getString("apName", "");
-    preferences.end();
+    Preferences stored;
+    stored.begin("wifi", true);
+    String apName = stored.getString("apName", "");
+    stored.end();
     if (apName.length() == 0) {
       apName = getDefaultAPName();
     }
@@ -726,13 +770,31 @@ public:
   // 安排延遲重開機。不在 AsyncWebServer 的 callback 裡直接 delay + ESP.restart：
   // 那會卡住 AsyncTCP 任務，回應常常還沒送完就被重開切斷，使用者只看到
   // 「網頁壞了」而不知道設定其實已經存好。
-  void scheduleRestart(unsigned long afterMs) { restartAt = millis() + afterMs; }
+  void finishNetworkSettings(AsyncWebServerRequest *request) {
+#if I2C_SLAVE_MODE
+    request->send(200, "text/plain; charset=utf-8", "設定已儲存，Blockly 板將在自行控制時套用網路設定。");
+    cmdProcessor.scheduleNetworkReload();
+#else
+    request->send(200, "text/plain; charset=utf-8", "設定已儲存，裝置即將重啟。");
+    scheduleRestart(800);
+#endif
+  }
+  void scheduleRestart(unsigned long afterMs) {
+    const uint32_t due = millis() + afterMs;
+    restartAt.store(due ? due : 1);
+  }
 
   // 由 loop() 每輪呼叫（非阻塞）。負責 STA 退避重連與延遲重開機。
   void wifiTick() {
     const unsigned long now = millis();
 
-    if (restartAt != 0 && (long)(now - restartAt) >= 0) {
+    const uint32_t restart = restartAt.load();
+    if (restart && int32_t(now - restart) >= 0
+#if I2C_SLAVE_MODE
+        && !cmdProcessor.networkSettingsError()
+#endif
+    ) {
+      restartAt.store(0);
       Serial.println("[系統] 執行延遲重開機");
       Serial.flush();
       ESP.restart();
@@ -740,6 +802,7 @@ public:
 
 #if I2C_SLAVE_MODE
     if (syncAccessoryRadio(now)) return;
+    if (!cmdProcessor.networkSettingsError() && cmdProcessor.takeNetworkReload(now)) reloadNetworkSettings(now);
 #endif
     if (Student::paired() || Student::managed() || staSsid.length() == 0 || staPassword.length() == 0) return;
 
@@ -801,11 +864,10 @@ public:
     reply["mode"] = hostOwned ? "accessory_host" : "sta";
     const char *error = nullptr;
     if (save) {
+      error = cmdProcessor.networkSettingsError();
       if (strcmp(request["board"] | "", "phone_blocky")) error = "wrong_board";
-      else if (cmdProcessor.hostPhaseOwnsOutputs()) error = "match_active";
-      else if (hostOwned) error = "accessory_host";
-      else if (!strlen(request["password"] | "")) error = "password_required";
-      else error = CommandProcessor::saveWifiCommand(request);
+      if (!error && !strlen(request["password"] | "")) error = "password_required";
+      if (!error) error = CommandProcessor::saveWifiCommand(request);
     }
     reply["ok"] = !error;
     if (error) reply["error"] = error;
@@ -813,7 +875,8 @@ public:
       reply["saved"] = true;
       reply["ssid"] = request["ssid"];
     } else {
-      // These are the credentials actually loaded at boot.
+      // These are the currently loaded credentials.
+      std::lock_guard<std::mutex> lock(networkStateMutex);
       reply["ssid"] = staSsid;
       reply["configured"] = !staSsid.isEmpty() && !staPassword.isEmpty();
       const auto status = WiFi.status();
@@ -830,7 +893,7 @@ public:
     sendJsonResponse(reply, Comm::CH_SERIAL);
     if (save && !error) {
       Serial.flush();
-      ESP.restart();
+      scheduleRestart(100); // USB provisioning waits for a new boot ID.
     }
     return true;
   }
