@@ -272,6 +272,9 @@ for (const ex of manifest.examples) {
             return buildProgJson(parseWorkspaceToIR(ws), ws);
         })()
     `, context)));
+    for (const servo of prog.setup.filter(c => c.cmd === 'servo')) {
+        assert.equal(servo.deg, 90, `${file}: 舵機應從 90° 開始`);
+    }
     if (/^(4[3-9])-i2c-/.test(ex.id)) {
         const combined = ex.id === '49-i2c-six-outputs';
         const count = combined ? 6 : 1;
@@ -291,6 +294,8 @@ for (const ex of manifest.examples) {
                 assert.equal(cmd.then[0].motor, port);
                 assert.equal(cmd.else[0].motor, port);
             } else {
+                const seed = prog.setup.find(c => c.command === 'blockly_func_set' && Number(c.idx) === i);
+                assert.equal(Number(seed?.value?.number ?? seed?.value), 90);
                 assert.equal(cmd.cmd, 'servo');
                 assert.equal(cmd.ch, port);
                 assert.equal(cmd.deg.command, 'math_constrain');
@@ -321,7 +326,6 @@ for (const ex of manifest.examples) {
         assert.ok(c && (c.cmd || c.command), `${file}: 產出了沒有 cmd/command 的指令 ${JSON.stringify(c)}`);
     }
 }
-// Seven new I2C lessons: ~129 KiB XML; entire data/ ~858 KiB in 1700 KiB LittleFS.
 assert.ok(totalBytes <= 147456, '範例總量超過 144 KB，LittleFS 空間要重新評估');
 
 // Known-good output for the examples shipped today; catches silent protocol drift
@@ -335,7 +339,7 @@ const EXPECTED = {
         ]);
     },
     '02-servo-angle': prog => {
-        assert.deepEqual(prog.setup, [{cmd: 'servo', ch: 1, deg: 0}]);
+        assert.deepEqual(prog.setup, [{cmd: 'servo', ch: 1, deg: 90}]);
         assert.deepEqual(prog.loop[0], {cmd: 'servo', ch: 1, deg: 90});
         assert.deepEqual(prog.loop[2], {cmd: 'servo', ch: 1, deg: 0});
     },
@@ -351,6 +355,8 @@ const EXPECTED = {
     },
     '41-i2c-param-in': prog => {
         assert.deepEqual(prog.functions, [{idx: 0, analog: true, readable: false}]);
+        const seed = prog.setup.find(c => c.command === 'blockly_func_set' && Number(c.idx) === 0);
+        assert.equal(Number(seed?.value?.number ?? seed?.value), 90);
         assert.equal(prog.loop[0].cmd, 'servo');
         assert.equal(prog.loop[0].deg.command, 'math_constrain');
     },

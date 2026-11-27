@@ -7,10 +7,11 @@ module.exports = {
   setup: [
     d.note('向主機宣告對外功能 0：類比（數值）、不可回讀（只有主機單向下令）。主機儀表板會依宣告長出元件。',
       d.funcDeclare(0, 'ANALOG', false), {w: 280, h: 110}),
+    d.funcSet(0, 90),
     d.servo(1, 90)
   ],
   loop: [
-    d.note('讀主機下的值（主機還沒送過時是 0）。限制在 0–180 再給舵機，主機亂送也不會出事。',
+    d.note('功能 0 起始值為 90°；收到主機命令後，將新值限制在 0～180° 再轉動。',
       d.servo(1, d.constrain(d.funcGet(0), 0, 180)), {w: 280, h: 110}),
     d.delay(50)
   ]

@@ -2,11 +2,11 @@
  <block type="arduino_setup" x="20" y="20">
    <statement name="SETUP_BODY">
    <block type="servo_set">
-     <comment pinned="false" h="90" w="250">開機先回到 0°，每次執行都從同一個起點開始。舵機接 S1（GPIO 5）。</comment>
+     <comment pinned="false" h="90" w="250">每次執行先將舵機置中到 90°。舵機接 S1（GPIO 5）。</comment>
      <field name="CH">1</field>
      <value name="DEG">
      <shadow type="math_number">
-       <field name="NUM">0</field>
+       <field name="NUM">90</field>
      </shadow>
      </value>
    </block>

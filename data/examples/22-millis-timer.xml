@@ -5,7 +5,7 @@
      <field name="CH">1</field>
      <value name="DEG">
      <shadow type="math_number">
-       <field name="NUM">0</field>
+       <field name="NUM">90</field>
      </shadow>
      </value>
      <next>
@@ -15,8 +15,7 @@
        <block type="variables_set">
          <field name="VAR">last</field>
          <value name="VALUE">
-         <block type="math_number">
-           <field name="NUM">0</field>
+         <block type="arduino_millis">
          </block>
          </value>
          <next>
@@ -24,7 +23,7 @@
            <field name="VAR">up</field>
            <value name="VALUE">
            <block type="math_number">
-             <field name="NUM">0</field>
+             <field name="NUM">1</field>
            </block>
            </value>
          </block>

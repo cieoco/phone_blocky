@@ -7,13 +7,23 @@
      <field name="KIND">ANALOG</field>
      <field name="READABLE">FALSE</field>
      <next>
-     <block type="servo_set">
-       <field name="CH">1</field>
-       <value name="DEG">
-       <shadow type="math_number">
+     <block type="blockly_func_set">
+       <field name="IDX">0</field>
+       <value name="VALUE">
+       <block type="math_number">
          <field name="NUM">90</field>
-       </shadow>
+       </block>
        </value>
+       <next>
+       <block type="servo_set">
+         <field name="CH">1</field>
+         <value name="DEG">
+         <shadow type="math_number">
+           <field name="NUM">90</field>
+         </shadow>
+         </value>
+       </block>
+       </next>
      </block>
      </next>
    </block>
@@ -22,7 +32,7 @@
    <block type="arduino_loop">
      <statement name="LOOP_BODY">
      <block type="servo_set">
-       <comment pinned="false" h="110" w="280">讀主機下的值（主機還沒送過時是 0）。限制在 0–180 再給舵機，主機亂送也不會出事。</comment>
+       <comment pinned="false" h="110" w="280">功能 0 起始值為 90°；收到主機命令後，將新值限制在 0～180° 再轉動。</comment>
        <field name="CH">1</field>
        <value name="DEG">
        <block type="math_constrain">

@@ -2,7 +2,7 @@
  <block type="arduino_setup" x="20" y="20">
    <statement name="SETUP_BODY">
    <block type="motor_stop">
-     <comment pinned="false" h="108" w="260">僅控制 Blockly 板的輸出，不控制另一塊底盤。執行時先停止本板全部馬達。</comment>
+     <comment pinned="false" h="108" w="260">執行時先停止 Blockly 板全部馬達，S1、S2 置中到 90°。</comment>
      <field name="MOTOR">0</field>
      <next>
      <block type="blockly_func_declare">
