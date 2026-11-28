@@ -375,6 +375,26 @@ const EXPECTED = {
         assert.deepEqual(prog.procedures[0].body[1], {cmd: 'pwm', motor: 2, duty: {command: 'variable_get', variableName: '右輪'}});
         assert.equal(prog.setup[7].args[1].number, '-50');
     },
+    '57-sumo-car': prog => {
+        const [edge] = prog.loop;
+        assert.deepEqual(prog.setup, [{cmd:'stop'}]);
+        assert.equal(edge.condition.operator, 'GT');
+        assert.deepEqual(edge.condition.left, {command:'analogRead',pin:'32'});
+        assert.equal(Number(edge.condition.right.number), 2000);
+        const motors = (l,r) => [{cmd:'pwm',motor:1,duty:l},{cmd:'pwm',motor:2,duty:r}];
+        assert.deepEqual(edge.then, [{cmd:'stop'},...motors(-25,-25),{cmd:'delay',ms:200},
+            ...motors(25,-25),{cmd:'delay',ms:180},{cmd:'stop'}]);
+        const [distance, target] = edge.else;
+        assert.deepEqual(distance.value, {command:'arduinoUltrasonic',trigPin:'2',echoPin:'33'});
+        assert.equal(target.condition.operator, 'AND');
+        for (const [condition,op,bound] of [[target.condition.left,'GT',0],[target.condition.right,'LTE',30]]) {
+            assert.equal(condition.operator,op);
+            assert.deepEqual(condition.left,{command:'variable_get',variableName:distance.variableName});
+            assert.equal(Number(condition.right.number),bound);
+        }
+        assert.deepEqual(target.then,motors(30,30));
+        assert.deepEqual(target.else,motors(22,-22));
+    },
     '11-ultrasonic-stop': prog => {
         assert.equal(prog.loop[1].command, 'if');
         assert.deepEqual(prog.loop[1].then, [{cmd: 'stop', motor: 1}]);

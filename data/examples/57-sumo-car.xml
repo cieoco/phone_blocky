@@ -1,0 +1,208 @@
+<xml xmlns="https://developers.google.com/blockly/xml">
+ <block type="arduino_setup" x="20" y="20">
+   <statement name="SETUP_BODY">
+   <block type="motor_stop">
+     <field name="MOTOR">0</field>
+   </block>
+   </statement>
+   <next>
+   <block type="arduino_loop">
+     <statement name="LOOP_BODY">
+     <block type="controls_if">
+       <comment pinned="false" h="108" w="260">預設黑線讀值大於 2000。依硬體檢測調整門檻；若黑線比場內低，將大於改成小於。</comment>
+       <value name="IF0">
+       <block type="logic_compare">
+         <field name="OP">GT</field>
+         <value name="A">
+         <block type="ir_analog">
+           <field name="PIN">32</field>
+         </block>
+         </value>
+         <value name="B">
+         <block type="math_number">
+           <field name="NUM">2000</field>
+         </block>
+         </value>
+       </block>
+       </value>
+       <statement name="DO0">
+       <block type="motor_stop">
+         <field name="MOTOR">0</field>
+         <next>
+         <block type="motor_pwm">
+           <field name="MOTOR">1</field>
+           <field name="DIRECTION">BACKWARD</field>
+           <value name="PWM">
+           <shadow type="math_number">
+             <field name="NUM">25</field>
+           </shadow>
+           </value>
+           <next>
+           <block type="motor_pwm">
+             <field name="MOTOR">2</field>
+             <field name="DIRECTION">BACKWARD</field>
+             <value name="PWM">
+             <shadow type="math_number">
+               <field name="NUM">25</field>
+             </shadow>
+             </value>
+             <next>
+             <block type="arduino_delay">
+               <value name="DELAY_TIME">
+               <shadow type="math_number">
+                 <field name="NUM">200</field>
+               </shadow>
+               </value>
+               <next>
+               <block type="motor_pwm">
+                 <field name="MOTOR">1</field>
+                 <field name="DIRECTION">FORWARD</field>
+                 <value name="PWM">
+                 <shadow type="math_number">
+                   <field name="NUM">25</field>
+                 </shadow>
+                 </value>
+                 <next>
+                 <block type="motor_pwm">
+                   <field name="MOTOR">2</field>
+                   <field name="DIRECTION">BACKWARD</field>
+                   <value name="PWM">
+                   <shadow type="math_number">
+                     <field name="NUM">25</field>
+                   </shadow>
+                   </value>
+                   <next>
+                   <block type="arduino_delay">
+                     <value name="DELAY_TIME">
+                     <shadow type="math_number">
+                       <field name="NUM">180</field>
+                     </shadow>
+                     </value>
+                     <next>
+                     <block type="motor_stop">
+                       <field name="MOTOR">0</field>
+                     </block>
+                     </next>
+                   </block>
+                   </next>
+                 </block>
+                 </next>
+               </block>
+               </next>
+             </block>
+             </next>
+           </block>
+           </next>
+         </block>
+         </next>
+       </block>
+       </statement>
+       <statement name="ELSE">
+       <block type="variables_set">
+         <field name="VAR">距離cm</field>
+         <value name="VALUE">
+         <block type="arduino_ultrasonic">
+           <field name="TRIG">2</field>
+           <field name="ECHO">33</field>
+         </block>
+         </value>
+         <next>
+         <block type="controls_if">
+           <value name="IF0">
+           <block type="logic_operation">
+             <field name="OP">AND</field>
+             <value name="A">
+             <block type="logic_compare">
+               <field name="OP">GT</field>
+               <value name="A">
+               <block type="variables_get">
+                 <field name="VAR">距離cm</field>
+               </block>
+               </value>
+               <value name="B">
+               <block type="math_number">
+                 <field name="NUM">0</field>
+               </block>
+               </value>
+             </block>
+             </value>
+             <value name="B">
+             <block type="logic_compare">
+               <field name="OP">LTE</field>
+               <value name="A">
+               <block type="variables_get">
+                 <field name="VAR">距離cm</field>
+               </block>
+               </value>
+               <value name="B">
+               <block type="math_number">
+                 <field name="NUM">30</field>
+               </block>
+               </value>
+             </block>
+             </value>
+           </block>
+           </value>
+           <statement name="DO0">
+           <block type="motor_pwm">
+             <field name="MOTOR">1</field>
+             <field name="DIRECTION">FORWARD</field>
+             <value name="PWM">
+             <shadow type="math_number">
+               <field name="NUM">30</field>
+             </shadow>
+             </value>
+             <next>
+             <block type="motor_pwm">
+               <field name="MOTOR">2</field>
+               <field name="DIRECTION">FORWARD</field>
+               <value name="PWM">
+               <shadow type="math_number">
+                 <field name="NUM">30</field>
+               </shadow>
+               </value>
+             </block>
+             </next>
+           </block>
+           </statement>
+           <statement name="ELSE">
+           <block type="motor_pwm">
+             <field name="MOTOR">1</field>
+             <field name="DIRECTION">FORWARD</field>
+             <value name="PWM">
+             <shadow type="math_number">
+               <field name="NUM">22</field>
+             </shadow>
+             </value>
+             <next>
+             <block type="motor_pwm">
+               <field name="MOTOR">2</field>
+               <field name="DIRECTION">BACKWARD</field>
+               <value name="PWM">
+               <shadow type="math_number">
+                 <field name="NUM">22</field>
+               </shadow>
+               </value>
+             </block>
+             </next>
+           </block>
+           </statement>
+         </block>
+         </next>
+       </block>
+       </statement>
+       <next>
+       <block type="arduino_delay">
+         <value name="DELAY_TIME">
+         <shadow type="math_number">
+           <field name="NUM">30</field>
+         </shadow>
+         </value>
+       </block>
+       </next>
+     </block>
+     </statement>
+   </block>
+   </next>
+ </block>
+</xml>
