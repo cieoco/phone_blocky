@@ -306,12 +306,44 @@ for (const ex of manifest.examples) {
     }
     assert.equal(prog.mode, 'PROG', `${file}: 不是 PROG 程式`);
     assert.ok(Array.isArray(prog.setup) && Array.isArray(prog.loop), `${file}: 缺少 setup 或 loop`);
-    if (ex.id === '50-two-board-match') {
+    if (ex.id === '50-two-board-match' || ex.id === '58-sumo-match') {
         assert.equal(prog.phaseKit, 1);
         assert.deepEqual(prog.setup, []);
         assert.deepEqual(prog.loop, []);
         const events = Object.fromEntries(prog.procedures.map(p => [p.name,p.body]));
-        assert.deepEqual(events.__kit_match_auto[0], {command:'match_drive',f:300,l:0,w:0});
+        if (ex.id === '50-two-board-match') {
+            assert.deepEqual(events.__kit_match_auto[0], {command:'match_drive',f:300,l:0,w:0});
+        } else {
+            const [cycle] = events.__kit_match_auto;
+            assert.equal(cycle.command, 'while');
+            assert.equal(cycle.mode, 'WHILE');
+            assert.deepEqual(cycle.condition, {command:'logic_boolean',value:true});
+            const [edge, pause] = cycle.do;
+            assert.deepEqual(edge.condition.left, {command:'analogRead',pin:'32'});
+            assert.equal(edge.condition.operator,'GT');
+            assert.equal(Number(edge.condition.right.number),2000);
+            const move = (f,w) => ({command:'match_drive',f,l:0,w});
+            assert.deepEqual(edge.then, [move(0,0),move(-250,0),{cmd:'delay',ms:200},move(0,-250),{cmd:'delay',ms:180},move(0,0)]);
+            const [sample,target] = edge.else;
+            assert.deepEqual(sample.value,{command:'arduinoUltrasonic',trigPin:'2',echoPin:'33'});
+            assert.equal(target.condition.operator,'AND');
+            for (const [cond,op,n] of [[target.condition.left,'GT',0],[target.condition.right,'LTE',30]]) {
+                assert.deepEqual(cond.left,{command:'variable_get',variableName:sample.variableName});
+                assert.equal(cond.operator,op);
+                assert.equal(Number(cond.right.number),n);
+            }
+            assert.deepEqual(target.then,[move(300,0)]);
+            assert.deepEqual(target.else,[move(0,-220)]);
+            assert.deepEqual(pause,{cmd:'delay',ms:30});
+            const [,pin,claw] = events.__kit_match_manual;
+            assert.deepEqual(pin,{command:'pinMode',pin:'15',mode:'INPUT_PULLUP'});
+            assert.deepEqual(claw.condition.right.left,{command:'digitalRead',pin:'15'});
+            assert.equal(claw.condition.right.operator,'NEQ');
+            assert.equal(Number(claw.condition.right.right.number),0);
+            assert.equal(claw.then[0].motor,1);
+            assert.equal(Number(claw.then[0].duty.high.number),30);
+            assert.deepEqual(events[claw.else[0].name],[{cmd:'stop',motor:1}]);
+        }
         assert.equal(events.__kit_match_manual.some(c => c.command === 'if'), true);
         assert.deepEqual(prog.functions, [{idx:0,analog:true,readable:true}]);
         assert.ok(Buffer.byteLength(JSON.stringify({json:prog,xml:text})) < 32768);

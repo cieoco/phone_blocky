@@ -59,7 +59,7 @@ function renderExample(ex) {
   let xml = ex.phases ? '' : renderChain([top, loop], 1, used);
   let y = ex.phases ? 20 : 300;
   for (const extra of [...(ex.phases || []), ...(ex.extra || [])]) { // optional extra top-level blocks (e.g. procedure definitions)
-    extra.pos = ` x="20" y="${y}"`;
+    extra.pos ??= ` x="20" y="${y}"`;
     xml += renderChain([extra], 1, used);
     y += 200;
   }

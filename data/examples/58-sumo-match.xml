@@ -1,0 +1,254 @@
+<xml xmlns="https://developers.google.com/blockly/xml">
+ <block type="match_auto" x="20" y="20">
+   <statement name="DO">
+   <block type="controls_whileUntil">
+     <field name="MODE">WHILE</field>
+     <value name="BOOL">
+     <block type="logic_boolean">
+       <field name="BOOL">TRUE</field>
+     </block>
+     </value>
+     <statement name="DO">
+     <block type="controls_if">
+       <comment pinned="false" h="92" w="260">用硬體檢測量出場內與黑線的門檻；黑線讀值較低時，把大於改為小於。</comment>
+       <value name="IF0">
+       <block type="logic_compare">
+         <field name="OP">GT</field>
+         <value name="A">
+         <block type="ir_analog">
+           <field name="PIN">32</field>
+         </block>
+         </value>
+         <value name="B">
+         <block type="math_number">
+           <field name="NUM">2000</field>
+         </block>
+         </value>
+       </block>
+       </value>
+       <statement name="DO0">
+       <block type="match_drive">
+         <field name="f">0</field>
+         <field name="l">0</field>
+         <field name="w">0</field>
+         <next>
+         <block type="match_drive">
+           <field name="f">-250</field>
+           <field name="l">0</field>
+           <field name="w">0</field>
+           <next>
+           <block type="arduino_delay">
+             <value name="DELAY_TIME">
+             <shadow type="math_number">
+               <field name="NUM">200</field>
+             </shadow>
+             </value>
+             <next>
+             <block type="match_drive">
+               <field name="f">0</field>
+               <field name="l">0</field>
+               <field name="w">-250</field>
+               <next>
+               <block type="arduino_delay">
+                 <value name="DELAY_TIME">
+                 <shadow type="math_number">
+                   <field name="NUM">180</field>
+                 </shadow>
+                 </value>
+                 <next>
+                 <block type="match_drive">
+                   <field name="f">0</field>
+                   <field name="l">0</field>
+                   <field name="w">0</field>
+                 </block>
+                 </next>
+               </block>
+               </next>
+             </block>
+             </next>
+           </block>
+           </next>
+         </block>
+         </next>
+       </block>
+       </statement>
+       <statement name="ELSE">
+       <block type="variables_set">
+         <field name="VAR">距離cm</field>
+         <value name="VALUE">
+         <block type="arduino_ultrasonic">
+           <field name="TRIG">2</field>
+           <field name="ECHO">33</field>
+         </block>
+         </value>
+         <next>
+         <block type="controls_if">
+           <value name="IF0">
+           <block type="logic_operation">
+             <field name="OP">AND</field>
+             <value name="A">
+             <block type="logic_compare">
+               <field name="OP">GT</field>
+               <value name="A">
+               <block type="variables_get">
+                 <field name="VAR">距離cm</field>
+               </block>
+               </value>
+               <value name="B">
+               <block type="math_number">
+                 <field name="NUM">0</field>
+               </block>
+               </value>
+             </block>
+             </value>
+             <value name="B">
+             <block type="logic_compare">
+               <field name="OP">LTE</field>
+               <value name="A">
+               <block type="variables_get">
+                 <field name="VAR">距離cm</field>
+               </block>
+               </value>
+               <value name="B">
+               <block type="math_number">
+                 <field name="NUM">30</field>
+               </block>
+               </value>
+             </block>
+             </value>
+           </block>
+           </value>
+           <statement name="DO0">
+           <block type="match_drive">
+             <field name="f">300</field>
+             <field name="l">0</field>
+             <field name="w">0</field>
+           </block>
+           </statement>
+           <statement name="ELSE">
+           <block type="match_drive">
+             <field name="f">0</field>
+             <field name="l">0</field>
+             <field name="w">-220</field>
+           </block>
+           </statement>
+         </block>
+         </next>
+       </block>
+       </statement>
+       <next>
+       <block type="arduino_delay">
+         <value name="DELAY_TIME">
+         <shadow type="math_number">
+           <field name="NUM">30</field>
+         </shadow>
+         </value>
+       </block>
+       </next>
+     </block>
+     </statement>
+   </block>
+   </statement>
+ </block>
+ <block type="match_manual" x="900" y="20">
+   <statement name="DO">
+   <block type="blockly_func_declare">
+     <field name="IDX">0</field>
+     <field name="KIND">ANALOG</field>
+     <field name="READABLE">TRUE</field>
+     <next>
+     <block type="arduino_pinMode">
+       <field name="PIN">15</field>
+       <field name="MODE">INPUT_PULLUP</field>
+       <next>
+       <block type="controls_if">
+         <value name="IF0">
+         <block type="logic_operation">
+           <field name="OP">AND</field>
+           <value name="A">
+           <block type="logic_compare">
+             <field name="OP">GT</field>
+             <value name="A">
+             <block type="blockly_func_get">
+               <field name="IDX">0</field>
+             </block>
+             </value>
+             <value name="B">
+             <block type="math_number">
+               <field name="NUM">0</field>
+             </block>
+             </value>
+           </block>
+           </value>
+           <value name="B">
+           <block type="logic_compare">
+             <field name="OP">NEQ</field>
+             <value name="A">
+             <block type="arduino_digitalRead">
+               <field name="PIN">15</field>
+             </block>
+             </value>
+             <value name="B">
+             <block type="math_number">
+               <field name="NUM">0</field>
+             </block>
+             </value>
+           </block>
+           </value>
+         </block>
+         </value>
+         <statement name="DO0">
+         <block type="motor_pwm">
+           <field name="MOTOR">1</field>
+           <field name="DIRECTION">FORWARD</field>
+           <value name="PWM">
+           <block type="math_constrain">
+             <value name="VALUE">
+             <block type="blockly_func_get">
+               <field name="IDX">0</field>
+             </block>
+             </value>
+             <value name="LOW">
+             <shadow type="math_number">
+               <field name="NUM">0</field>
+             </shadow>
+             </value>
+             <value name="HIGH">
+             <shadow type="math_number">
+               <field name="NUM">30</field>
+             </shadow>
+             </value>
+           </block>
+           </value>
+         </block>
+         </statement>
+         <statement name="ELSE">
+         <block type="procedures_callnoreturn">
+           <mutation name="停止夾爪"></mutation>
+         </block>
+         </statement>
+         <next>
+         <block type="arduino_delay">
+           <value name="DELAY_TIME">
+           <shadow type="math_number">
+             <field name="NUM">20</field>
+           </shadow>
+           </value>
+         </block>
+         </next>
+       </block>
+       </next>
+     </block>
+     </next>
+   </block>
+   </statement>
+ </block>
+ <block type="procedures_defnoreturn" x="900" y="460">
+   <field name="NAME">停止夾爪</field>
+   <statement name="STACK">
+   <block type="motor_stop">
+     <field name="MOTOR">1</field>
+   </block>
+   </statement>
+ </block>
+</xml>
