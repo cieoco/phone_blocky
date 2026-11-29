@@ -27,6 +27,8 @@ struct { void printf(const char*,const char*) {} } Serial;
 struct Processor {
   int x1Value,y1Value,x2Value,y2Value,Button1_value,Button2_value,Action3_value,Action4_value,M3_value,M4_value,M3A_value,M4A_value;
   int encoder=1,motor=0,servo=90,stops=0;
+  unsigned program=1;
+  unsigned accessoryProgramState() const {return program;}
   bool phase=false,sysIdActive=false;
   struct SysIdRequest { int16_t duty; uint8_t motor; bool stop; };
   std::atomic<SysIdRequest> pendingSysId{SysIdRequest{}};
@@ -49,11 +51,12 @@ struct BlocklyFunctions {
   void setValue(int i,int v){ values[i]=v; }
 };
 struct Bridge {
-  struct PendingCmd {uint8_t cmd,motor,mode;float value;unsigned received=100;};
+  struct PendingCmd {uint8_t cmd,motor,mode;float value;unsigned received=100;uint16_t sequence=0;};
   Processor proc_;
   BlocklyFunctions funcs_;
   int ignoredWhileLocal_=0;
-''' + '\n'.join(method(bridge, d) for d in ("void serviceAccessoryOwner()", "static bool accessoryCommand(", "void apply(")) + r'''
+  std::atomic<uint32_t> lastReceipt_{0};
+''' + '\n'.join(method(bridge, d) for d in ("void receipt(", "void serviceAccessoryOwner()", "static bool accessoryCommand(", "void apply(")) + r'''
 };
 int main(){
   Bridge b; auto &p=b.proc_; auto &owner=accessoryOwner();
@@ -61,7 +64,15 @@ int main(){
   owner.noteHostTraffic(100); owner.hostRequest(true); b.serviceAccessoryOwner();
   assert(owner.hostOwns() && !p.sysIdActive && p.motor==0 && !p.requestSysId(3,90,true));
   b.apply({CMD_FUNC_SET,0,1,55}); b.apply({CMD_FUNC_SET,4,0,89});
+  b.apply({CMD_FUNC_SET,1,0,31,100,12});
+  assert(b.funcs_.values[1]==31 && b.lastReceipt_==((12u<<16)|1));
+  p.program=0;
+  b.apply({CMD_FUNC_SET,1,0,60,100,13});
+  assert(b.funcs_.values[1]==31 && b.lastReceipt_==((13u<<16)|3));
+  p.program=1;
   owner.hostRequest(false); b.serviceAccessoryOwner();
+  b.apply({CMD_FUNC_SET,1,0,60,100,14});
+  assert(b.funcs_.values[1]==31 && b.lastReceipt_==((14u<<16)|2));
   assert(!owner.hostOwns() && b.funcs_.values[0]==0 && b.funcs_.values[4]==89);
   b.funcs_.setValue(0,43); b.apply({CMD_FUNC_SET,0,1,0}); assert(!b.funcs_.values[0]);
   b.apply({CMD_FUNC_SET,4,0,0}); assert(b.funcs_.values[4]==89);

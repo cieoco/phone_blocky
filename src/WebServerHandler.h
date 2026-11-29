@@ -3,6 +3,7 @@
 
 #include "CommandProcessor.h"
 #include "CommChannel.h"
+#include "WsTextInbox.h"
 #include "config.h"
 #include "competition/Student.h"
 #include <Arduino.h>
@@ -18,6 +19,7 @@ class WebServerHandler {
 private:
   AsyncWebServer server;
   AsyncWebSocket ws;
+  WsTextInbox inbox;
   CommandProcessor &cmdProcessor;
   Preferences preferences;
   bool serialMode = false;
@@ -247,6 +249,7 @@ public:
       break;
 
     case WS_EVT_DISCONNECT:
+      inbox.discard(client->id());
 #if COMPETITION_COMPETITOR
       Student::disconnected(client->id());
 #endif
@@ -265,30 +268,39 @@ public:
       auto* frame=static_cast<AwsFrameInfo*>(arg);
       if(!frame->final || frame->index || frame->len!=len || len>32768 || frame->opcode!=WS_TEXT){client->close();break;}
 #endif
+      auto *info = static_cast<AwsFrameInfo *>(arg);
       String msg;
-      for (size_t i = 0; i < len; i++) {
-        msg += (char)data[i];
+      if (info->opcode == WS_TEXT && info->index == 0 && info->final && info->len == len
+          && len <= WsTextInbox::Limit && !inbox.active(client->id())) {
+        // Keep small control messages available while other clients upload programs.
+        if ((len && memchr(data, 0, len)) || (len && !msg.concat(reinterpret_cast<const char *>(data), len))) {
+          client->text("{\"ok\":false,\"err\":\"invalid_ws_text\"}");
+          break;
+        }
+      } else {
+        const char *text = nullptr;
+        const auto result = inbox.append(client->id(), info->opcode, info->index,
+            info->len, info->final, data, len, text);
+        if (result == WsTextInbox::More) break;
+        if (result != WsTextInbox::Complete) {
+          inbox.discard(client->id());
+          client->text(result == WsTextInbox::TooLarge ? "{\"ok\":false,\"err\":\"program_too_large\"}" :
+                       result == WsTextInbox::Busy ? "{\"ok\":false,\"err\":\"receive_busy\"}" :
+                       "{\"ok\":false,\"err\":\"invalid_ws_frame\"}");
+          client->close();
+          break;
+        }
+        msg = text;
+        const bool intact = msg.length() == strlen(text);
+        inbox.discard(client->id());
+        if (!intact) { client->text("{\"ok\":false,\"err\":\"receive_busy\"}"); break; }
       }
-      // 更新最後接收訊息的時間
       lastWebSocketMessage = millis();
-
 #if COMPETITION_COMPETITOR
-      if(!Student::submit(msg,Comm::CH_WS,client->id()))client->text("{\"ok\":false,\"err\":\"queue_full\"}");
-      break; // Responses are produced by the command owner, never optimistic success.
+      if (!Student::submit(msg, Comm::CH_WS, client->id())) client->text("{\"ok\":false,\"err\":\"queue_full\"}");
 #else
       cmdProcessor.processCommands(msg, Comm::CH_WS);
 #endif
-
-      // 在收到成功回應後，重置 waitingForResponse 以允許新的訊息送出
-      if (msg.indexOf("message_success") >= 0) {
-        cmdProcessor.resetWaitingForResponse();
-      } else {
-        // 回傳按鈕成功訊息
-        DynamicJsonDocument respDoc(256);
-        respDoc["status"] = "success";
-        respDoc["message"] = "指令已接收";
-        sendJsonResponse(respDoc, Comm::CH_WS);
-      }
     } break;
 
     default:

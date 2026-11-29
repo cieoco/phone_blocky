@@ -59,6 +59,7 @@
 // 配件控制權（AccessoryOwner.h）：[68] -> [owner 0=本板 1=主控]；[68][1] 主控接手、[68][0] 主控交還。
 // 舊韌體回 BAD_CMD，主控據此知道這塊板子沒有控制權概念，維持舊行為。
 #define CMD_ACCESSORY_OWNER 0x68
+#define CMD_ACCESSORY_RUNTIME 0x69
 
 // 傳輸框架 CRC 相容開關。兩端必須一致——主機 i2cESP32 與從機 motorControl
 // 目前皆為 0（無任何 env 開啟），單邊硬啟用會讓整條匯流排失效。
@@ -312,6 +313,7 @@ private:
     uint8_t motor;
     uint8_t mode;
     float value;
+    uint16_t sequence;
   };
   static constexpr uint8_t kQueueSize = 16;
 
@@ -321,6 +323,11 @@ private:
   TwoWire &wire_;
   BlocklyFunctions funcs_;
 
+  // High 16 bits: host write sequence. Low byte: applied/local/idle/full.
+  std::atomic<uint32_t> lastReceipt_{0};
+  void receipt(uint16_t sequence, uint8_t result) {
+    if (sequence) lastReceipt_.store((uint32_t(sequence) << 16) | result);
+  }
   PendingCmd queue_[kQueueSize] = {};
   volatile uint8_t qHead_ = 0;
   volatile uint8_t qTail_ = 0;
@@ -589,6 +596,19 @@ private:
       }
       break;
 
+    case CMD_ACCESSORY_RUNTIME: {
+      const uint32_t ack = lastReceipt_.load();
+      txBuffer_[0] = 1; // protocol version
+      txBuffer_[1] = accessoryOwner().owner();
+      txBuffer_[2] = proc_.accessoryProgramState();
+      txBuffer_[3] = ack >> 24;
+      txBuffer_[4] = ack >> 16;
+      txBuffer_[5] = ack;
+      txLength_ = 6;
+      txReady_ = true;
+      break;
+    }
+
     case CMD_ACCESSORY_OWNER: // [68] 讀取 ／ [68][0|1] 交還、接手
       if (length >= 2) {
         accessoryOwner().hostRequest(rxBuffer_[1] != 0);
@@ -779,7 +799,10 @@ private:
       if (length >= 4) flags = rxBuffer_[3];
     }
     // 排隊而非直接寫：值的落地與 Blockly 直譯器同在主迴圈，避免與其讀取競態。
-    enqueue(CMD_FUNC_SET, idx, flags, static_cast<float>(value));
+    const int pos = funcs_.isAnalog(idx) ? 5 : 4; // following optional flags
+    const uint16_t sequence = length == pos + 2 ?
+        (uint16_t(rxBuffer_[pos]) << 8) | rxBuffer_[pos + 1] : 0;
+    enqueue(CMD_FUNC_SET, idx, flags, static_cast<float>(value), sequence);
   }
 
   // [66] -> [gen][bitmap_hi][bitmap_lo]，共 5 bytes（含框架）。
@@ -819,10 +842,11 @@ private:
   // ── 延後執行佇列 ──────────────────────────────────────────────────
   // callback 端：只塞資料，不碰馬達、不列印。佇列滿時丟棄並計數——
   // 丟棄優於阻塞，阻塞會直接撐爆主機的讀取時窗。
-  void enqueue(uint8_t cmd, uint8_t motor, uint8_t mode, float value) {
+  void enqueue(uint8_t cmd, uint8_t motor, uint8_t mode, float value, uint16_t sequence = 0) {
     const uint8_t next = static_cast<uint8_t>((qHead_ + 1) % kQueueSize);
     if (next == qTail_) {
       droppedCount_++;
+      receipt(sequence, 4);
       return;
     }
     queue_[qHead_].received = millis();
@@ -830,6 +854,7 @@ private:
     queue_[qHead_].motor = motor;
     queue_[qHead_].mode = mode;
     queue_[qHead_].value = value;
+    queue_[qHead_].sequence = sequence;
     qHead_ = next;
   }
 
@@ -866,12 +891,18 @@ private:
     const bool stopCapable = c.cmd == CMD_BENCH_PWM || (c.cmd == CMD_FUNC_SET && (c.mode & 1));
     if (accessoryCommand(c.cmd) && !accessoryOwner().allowsOutput(stopCapable,c.value == 0)) {
       ignoredWhileLocal_++;
+      receipt(c.sequence, 2);
       return;
     }
     switch (c.cmd) {
     case CMD_FUNC_SET:
       // 主迴圈落地：此時 Blockly 直譯器不會同時讀取，無競態。
+      if (c.sequence && !proc_.accessoryProgramState() && !(stopCapable && c.value == 0)) {
+        receipt(c.sequence, 3);
+        return;
+      }
       funcs_.setValue(c.motor, static_cast<int16_t>(c.value));
+      receipt(c.sequence, 1);
       accessoryOwner().markZeroOnLoss(c.motor, (c.mode & 0x01) && c.value != 0.0f);
       break;
     case CMD_SET_MODE:

@@ -333,6 +333,8 @@ private:
     portEXIT_CRITICAL(&phaseMux);
   }
   volatile bool pendingProgram = false;
+  uint32_t pendingRunId = 0;
+  std::atomic<uint8_t> programState{0}; // idle, running, armed for match
   SemaphoreHandle_t progMutex = nullptr;
   MotorRuntimeState motorState[NUM_MOTORS + 1];
   int servoDeg[NUM_SERVOS + 1] = {0, 90, 90};
@@ -1556,6 +1558,7 @@ public:
     const bool running = !setupCommands.empty() || !loopCommands.empty();
     if (phased || running || pendingProgram) {
       pendingPhased = false;
+      pendingRunId = 0;
       pendingSetupCommands.clear();
       pendingLoopCommands.clear();
       pendingProcedures.clear();
@@ -1623,6 +1626,8 @@ public:
 
   // jsonTask 專用：在迴圈安全點套用 staging 程式。只有此任務會動 active 向量，
   // 因此 swap 後的執行（含長時間 delay）完全無跨任務競爭。
+  uint8_t accessoryProgramState() const { return programState.load(); }
+
   void applyPendingProgramIfAny()
   {
     if (!pendingProgram) return;
@@ -1637,6 +1642,8 @@ public:
       if (progMutex) xSemaphoreGive(progMutex);
       return;
     }
+    const uint32_t runId = pendingRunId;
+    programState.store(0);
     const bool wasPhased = phased;
     phased = pendingPhased;
     incomingSetup.swap(pendingSetupCommands);   // 快速搬出，鎖只持有極短時間
@@ -1694,11 +1701,20 @@ public:
     memset(pullupPins, 0, sizeof(pullupPins));
     plotClockCount = 0;
     clearManualControlState();
-    if (phased) return; // Wait for a new host match.
-    if (setupCommands.empty() && loopCommands.empty()) {
+    if (phased) {
+      programState.store(2);
+    } else if (setupCommands.empty() && loopCommands.empty()) {
       resetActuators();                         // 空程式 = 停止程式：停所有致動器
     } else {
       executeSetupCommands();
+      if (!pendingProgram && !loopCommands.empty()) programState.store(1);
+    }
+    if (runId && !pendingProgram && sendJsonResponseCallback) {
+      DynamicJsonDocument ack(192);
+      ack["type"] = "program_applied";
+      ack["run_id"] = runId;
+      ack["state"] = accessoryProgramState();
+      sendJsonResponseCallback(ack, Comm::CH_WS);
     }
   }
 
@@ -2539,6 +2555,7 @@ public:
       haveDecls = true;
     }
     if (progMutex) xSemaphoreTake(progMutex, portMAX_DELAY);
+    pendingRunId = doc["run_id"] | 0u;
     pendingPhased = doc["phaseKit"] == 1;
     pendingSetupCommands.swap(newSetup);
     pendingLoopCommands.swap(newLoop);

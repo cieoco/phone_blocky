@@ -311,6 +311,14 @@ function initWebSocket() {
   socket.onmessage = (e) => {
     try {
       const data = JSON.parse(e.data);
+      if (data.type === 'program_applied') {
+        if (data.run_id === pendingRunId) {
+          clearTimeout(runStatusTimer);
+          pendingRunId = 0;
+          appendSensorOutput(['程式已套用，初始化已完成。', '程式已啟動，正在執行迴圈。', '程式已就緒，等待主控開始任務。'][data.state]);
+        }
+        return;
+      }
       if (data.type === 'capabilities') {
         boardOledSupport = data.oled_ssd1306_128x32 === true;
         boardTcsSupport = data.tcs34725 === true;
@@ -563,6 +571,8 @@ function describeLoadError(e) {
   return msg;
 }
 
+let pendingRunId = 0;
+let runStatusTimer;
 function runBlocklyCode() {
   try {
     const irNodes = parseWorkspaceToIR(workspace);
@@ -574,8 +584,14 @@ function runBlocklyCode() {
       if (inspectI2cProgram(payload).tcsExtended && !boardTcsExtended) throw new Error('請更新韌體以支援顏色感測器進階功能');
       if (inspectI2cProgram(payload).tcs && !boardTcsSupport) throw new Error('板子尚未確認支援 TCS34725，請更新韌體並重新連線');
       if (inspectI2cProgram(payload).oled && !boardOledSupport) throw new Error('板子尚未確認支援 OLED，請更新韌體並重新連線');
+      pendingRunId = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
+      payload.run_id = pendingRunId;
       ws.send(JSON.stringify(payload));
-      appendSensorOutput("🚀 程式已傳送 (v1.3.1)");
+      clearTimeout(runStatusTimer);
+      runStatusTimer = setTimeout(() => {
+        if (pendingRunId) appendSensorOutput("仍未收到板端套用確認，請查看韌體訊息與連線狀態。");
+      }, 5000);
+      appendSensorOutput("程式已送出，等待板端套用。");
     } else {
       appendSensorOutput("❌ 錯誤: WebSocket 未連線");
     }
