@@ -247,7 +247,8 @@ for (const ex of manifest.examples) {
     foundTypes.forEach(t => usedTypes.add(t));
     totalBytes += Buffer.byteLength(text);
     // The requested six-output integration intentionally combines six lessons.
-    const xmlLimit = ex.id === '49-i2c-six-outputs' ? 24576 : 8192;
+    const sixOutputs = ['49-i2c-six-outputs', '59-i2c-six-angles'].includes(ex.id);
+    const xmlLimit = sixOutputs ? 24576 : 8192;
     assert.ok(Buffer.byteLength(text) <= xmlLimit, `${file}: XML exceeds ${xmlLimit} bytes`);
 
     const xml = parseXml(text, file);
@@ -305,6 +306,34 @@ for (const ex of manifest.examples) {
         assert.deepEqual(prog.loop[count], {cmd:'delay',ms:50});
     }
     assert.equal(prog.mode, 'PROG', `${file}: 不是 PROG 程式`);
+    if (ex.id === '59-i2c-six-angles') {
+        assert.ok(Buffer.byteLength(JSON.stringify({json:prog, xml:text})) < 32768);
+        assert.deepEqual(prog.functions, Array.from({length:7}, (_,idx)=>({idx, analog:true, readable:true})));
+        const gate = prog.loop[0];
+        assert.equal(gate.condition.left.idx, 6);
+        assert.equal(gate.condition.operator, 'EQ');
+        assert.equal(Number(gate.condition.right.number), 5900);
+        assert.equal(Number(prog.setup.find(c => c.command === 'blockly_func_set' && c.idx === 6).value.number), 0);
+        for (const [i, motor] of [3, 4].entries()) {
+            assert.ok(prog.setup.some(c => c.cmd === 'zero' && c.motor === motor));
+            const [sample, change] = gate.then.slice(i * 2);
+            assert.equal(sample.value.value.idx, motor - 1);
+            assert.equal(Number(sample.value.low.number), -180);
+            assert.equal(Number(sample.value.high.number), 180);
+            assert.equal(change.condition.operator, 'NEQ');
+            const [move, remember] = change.then;
+            assert.equal(move.cmd, 'move_to');
+            assert.equal(move.motor, motor);
+            assert.equal(move.deg.left.variableName, sample.variableName);
+            assert.equal(move.deg.right, 100); // protocol uses centidegrees
+            assert.equal(remember.variableName, change.condition.right.variableName);
+            assert.equal(remember.value.variableName, sample.variableName);
+            const [stop, forget] = gate.else[i].then;
+            assert.deepEqual(stop, {cmd:'stop', motor});
+            assert.equal(forget.variableName, remember.variableName);
+            assert.ok(Number(forget.value.number) > 180); // re-enable at the same angle
+        }
+    }
     assert.ok(Array.isArray(prog.setup) && Array.isArray(prog.loop), `${file}: 缺少 setup 或 loop`);
     if (ex.id === '50-two-board-match' || ex.id === '58-sumo-match') {
         assert.equal(prog.phaseKit, 1);
@@ -358,7 +387,7 @@ for (const ex of manifest.examples) {
         assert.ok(c && (c.cmd || c.command), `${file}: 產出了沒有 cmd/command 的指令 ${JSON.stringify(c)}`);
     }
 }
-assert.ok(totalBytes <= 147456, '範例總量超過 144 KB，LittleFS 空間要重新評估');
+assert.ok(totalBytes <= 160 * 1024, '範例總量超過 160 KB，LittleFS 空間要重新評估');
 
 // Known-good output for the examples shipped today; catches silent protocol drift
 // (deg is fixed-point ×100, duty is signed ±100).

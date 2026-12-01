@@ -22,7 +22,8 @@ code = r'''
 #include <cassert>
 #define I2C_SLAVE_MODE 1
 #define constrain std::clamp
-unsigned millis() { return 100; }
+unsigned clockMs = 100;
+unsigned millis() { return clockMs; }
 struct { void printf(const char*,const char*) {} } Serial;
 struct Processor {
   int x1Value,y1Value,x2Value,y2Value,Button1_value,Button2_value,Action3_value,Action4_value,M3_value,M4_value,M3A_value,M4A_value;
@@ -81,6 +82,14 @@ int main(){
   assert(owner.hostOwns()); p.tick(); assert(!p.sysIdActive);
   p.motor=37; b.serviceAccessoryOwner(); assert(p.motor==37);
   b.apply({CMD_FUNC_SET,15,0,0}); assert(!owner.hostOwns() && p.motor==0);
+  // Example 59 loses its enable on host silence, including when holding at 0 degrees.
+  owner.hostRequest(true); b.serviceAccessoryOwner();
+  b.apply({CMD_FUNC_SET,2,0,0}); b.apply({CMD_FUNC_SET,3,0,-90});
+  b.apply({CMD_FUNC_SET,6,1,5900});
+  assert(b.funcs_.values[6]==5900);
+  p.motor=25; clockMs=6000; b.serviceAccessoryOwner();
+  assert(!owner.hostOwns() && p.motor==0 && b.funcs_.values[6]==0);
+  assert(b.funcs_.values[2]==0 && b.funcs_.values[3]==-90);
 }
 '''
 with tempfile.TemporaryDirectory() as tmp:
