@@ -124,6 +124,13 @@ public:
   }
 
   static I2CSlaveBridge *instance() { return instanceRef(); }
+  // Set once before installing Wire callbacks; the Wi-Fi radio may later be off.
+  void setStaMac(const uint8_t mac[6]) {
+    staMacSuffix_[0] = mac[4];
+    staMacSuffix_[1] = mac[5];
+    hasStaMac_ = true;
+  }
+  void setStaAddress(uint32_t networkOrder) { staAddress_.store(networkOrder); }
 
   void begin(uint8_t address, int sdaPin, int sclPin) {
     address_ = address;
@@ -325,6 +332,9 @@ private:
 
   // High 16 bits: host write sequence. Low byte: applied/local/idle/full.
   std::atomic<uint32_t> lastReceipt_{0};
+  bool hasStaMac_ = false;
+  uint8_t staMacSuffix_[2]{};
+  std::atomic<uint32_t> staAddress_{0};
   void receipt(uint16_t sequence, uint8_t result) {
     if (sequence) lastReceipt_.store((uint32_t(sequence) << 16) | result);
   }
@@ -598,13 +608,21 @@ private:
 
     case CMD_ACCESSORY_RUNTIME: {
       const uint32_t ack = lastReceipt_.load();
-      txBuffer_[0] = 1; // protocol version
+      const bool networkProtocol = length >= 2 && rxBuffer_[1] == 2 && hasStaMac_;
+      txBuffer_[0] = networkProtocol ? 2 : 1;
       txBuffer_[1] = accessoryOwner().owner();
       txBuffer_[2] = proc_.accessoryProgramState();
       txBuffer_[3] = ack >> 24;
       txBuffer_[4] = ack >> 16;
       txBuffer_[5] = ack;
       txLength_ = 6;
+      if (networkProtocol && length == 3 && rxBuffer_[2] == 1) {
+        const uint32_t ip = staAddress_.load();
+        txBuffer_[6] = staMacSuffix_[0];
+        txBuffer_[7] = staMacSuffix_[1];
+        for (unsigned i = 0; i < 4; ++i) txBuffer_[8+i] = ip >> (24 - 8*i);
+        txLength_ = 12;
+      }
       txReady_ = true;
       break;
     }

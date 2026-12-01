@@ -23,6 +23,7 @@
 
 #if I2C_SLAVE_MODE
 #include "I2CSlaveBridge.h"
+#include <esp_mac.h>
 #endif
 
 // 示範功能表開關。Blockly「對外功能」積木完成後應改為 0 並移除相關程式碼。
@@ -373,6 +374,8 @@ void setup() {
   // setup() 10 秒，而 I2C 的 callback 跑在 i2c_slave_task、不受 setup() 影響，
   // 所以先 begin() 的話，那 10 秒裡主機仍讀得到這塊板。
   Serial.println("[初始化] I2C 從機橋接層...");
+  uint8_t staMac[6];
+  if (esp_read_mac(staMac, ESP_MAC_WIFI_STA) == ESP_OK) i2cBridge.setStaMac(staMac);
   i2cBridge.begin(I2C_SLAVE_ADDRESS, I2C_SLAVE_SDA_PIN, I2C_SLAVE_SCL_PIN);
   // 依實際結果印。原本無條件印「已啟動」，begin() 失敗也照印 —— 開機日誌看起來
   // 一切正常、主機卻掃不到這個位址，會把人推去查接線。2026-08-25 實際遇到：
@@ -512,5 +515,18 @@ void loop() {
   // callback 裡做 —— 那會卡住 AsyncTCP 任務。從機模式同樣要跑，WiFi 在兩種
   // 模式下都是常駐的（見 platformio.ini 的 env:esp32dev_i2c 註解）。
   webServerHandler.wifiTick();
+#if I2C_SLAVE_MODE
+  static uint32_t lastStaSample = 0;
+  const uint32_t now = millis();
+  if (now - lastStaSample >= 500) {
+    lastStaSample = now;
+    uint32_t address = 0;
+    if (WiFi.status() == WL_CONNECTED) {
+      const auto ip = WiFi.localIP();
+      for (unsigned i = 0; i < 4; ++i) address = (address << 8) | ip[i];
+    }
+    i2cBridge.setStaAddress(address);
+  }
+#endif
   delay(10);
 }
