@@ -5,6 +5,9 @@
 #include "CommChannel.h"
 #include "WsTextInbox.h"
 #include "config.h"
+#if I2C_SLAVE_MODE
+#include "ModuleAddress.h"
+#endif
 #include "competition/Student.h"
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -439,6 +442,29 @@ public:
 
     // 配件控制權（AccessoryOwner.h）：本板網頁的「交給主控／收回」。
     // 網頁每 1.5 秒讀一次狀態，主控那邊的切換也會反映在這裡。
+#if I2C_SLAVE_MODE
+    server.on("/api/module-address", HTTP_GET, [](AsyncWebServerRequest *r) {
+      String json = String("{\"active\":") + moduleAddress::active() +
+                    ",\"stored\":" + moduleAddress::stored() + "}";
+      r->send(200,"application/json",json);
+    });
+    server.on("/api/module-address", HTTP_POST, [this](AsyncWebServerRequest *r) {
+      if (!r->hasParam("adminPassword", true) ||
+          r->getParam("adminPassword", true)->value() != CONFIG_ADMIN_PASSWORD) {
+        r->send(403,"text/plain","管理密碼錯誤"); return;
+      }
+      if (cmdProcessor.networkSettingsError() || cmdProcessor.accessoryProgramState()) {
+        r->send(409,"text/plain","請先停止程式與任務並交還配件"); return;
+      }
+      String value = r->hasParam("address", true) ? r->getParam("address", true)->value() : "";
+      int address = value.toInt();
+      if (!moduleAddress::valid(address) || String(address) != value) {
+        r->send(400,"text/plain","位址需在 0x36 至 0x3B"); return;
+      }
+      if (!moduleAddress::save(address)) { r->send(500,"text/plain","儲存或讀回失敗"); return; }
+      r->send(200,"text/plain","位址已儲存，請重新上電後確認");
+    });
+#endif
     server.on("/api/accessory-owner", HTTP_GET,
               [this](AsyncWebServerRequest *r) {
                 AsyncWebServerResponse *response =

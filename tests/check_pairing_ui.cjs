@@ -6,7 +6,7 @@ function element(id='') {
     append(...xs){this.children.push(...xs);},replaceChildren(...xs){this.children=xs;this.textContent='';},setAttribute(){}};
   if(id)elements.set(id,e);return e;
 }
-for(const id of ['arenaTitle','stopAll','key','notice','network','phase','timer','next','mode','first','manual','auto','gap','scan','pairState','discovered','prepare','cancel','start','pause','resume','reset','stop','players','teams','online','claim','audio','volume','mute','audioState'])element(id);
+for(const id of ['controlMode','timerTeams','timerTeamsRow','controlNotice','wirelessRegistration','wirelessPlayers','wirelessRules','arenaTitle','stopAll','key','notice','network','phase','timer','next','mode','first','manual','auto','gap','scan','pairState','discovered','prepare','cancel','start','pause','resume','reset','stop','players','teams','online','claim','audio','volume','mute','audioState'])element(id);
 const doc={getElementById:id=>elements.get(id),createElement:tag=>Object.assign(element(),{tag}),createTextNode:text=>({textContent:text}),
   querySelectorAll(selector){const root=elements.get(selector.startsWith('#discovered')?'discovered':'teams');
     return root.children.flatMap(row=>row.children||[]).filter(x=>x.tag==='input'&&(!selector.includes(':checked')||x.checked));}};
@@ -34,7 +34,7 @@ async function settle(){for(let i=0;i<12;++i)await Promise.resolve();}
   state.pairing=false;state.owner='another';await elements.get('claim').onclick();intervals[0]();assert.equal(elements.get('scan').disabled,true);
   state.owner=operator;state.discovered[0].available=false;state.discovered[0].controller_mac='11:22:33:44:55:66';await elements.get('claim').onclick();intervals[0]();
   assert.equal(elements.get('discovered').children[0].children[2].disabled,true);
-  assert.match(elements.get('discovered').children[0].children[0].textContent,/11:22:33:44:55:66/);
+  assert.match(elements.get('discovered').children[0].children[0].textContent,/由其他裁判登記/);
   state.pair_result='pairing_unconfirmed';await elements.get('claim').onclick();intervals[0]();assert.match(elements.get('pairState').textContent,/未確認/);
   console.log('Referee discovery UI: scan/pair requests, literal names, ownership, consent and unconfirmed result PASS');
   state.audio_route='CENTRAL';state.state='READY';await elements.get('claim').onclick();

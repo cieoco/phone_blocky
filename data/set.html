@@ -407,6 +407,39 @@
     </form>
   </div>
 
+  <section id="moduleAddressPanel" hidden>
+    <h2>Blockly I²C 位址</h2><p>每塊板單獨供電設定，確認位址後再並接。二板直驅主控請選 0x36。</p>
+    <p id="moduleAddressState"></p>
+    <form id="moduleAddressForm"><label>下次開機位址 <select name="address"></select></label>
+      <label>管理密碼 <input name="adminPassword" type="password" required></label>
+      <button type="submit">儲存位址</button></form><p id="moduleAddressResult" role="status"></p>
+  </section>
+  <script>
+    (async function setupModuleAddress() {
+      const form = document.getElementById('moduleAddressForm');
+      const select = form.elements.address;
+      const hex = value => value ? '0x' + value.toString(16).toUpperCase() : '需修復';
+      for (let addr=54; addr<=59; addr++) select.add(new Option(hex(addr),addr));
+      async function refresh() {
+        const response = await fetch('/api/module-address',{cache:'no-store'});
+        if (!response.ok) return;
+        const state = await response.json();
+        select.value = state.stored || 54;
+        document.getElementById('moduleAddressState').textContent =
+          '目前生效 ' + hex(state.active) + '，下次開機 ' + hex(state.stored);
+        document.getElementById('moduleAddressPanel').hidden=false;
+      }
+      form.onsubmit = async event => {
+        event.preventDefault();
+        try {
+          const response=await fetch('/api/module-address',{method:'POST',body:new URLSearchParams(new FormData(form))});
+          document.getElementById('moduleAddressResult').textContent=await response.text();
+          if (response.ok) {form.elements.adminPassword.value=''; await refresh();}
+        } catch {document.getElementById('moduleAddressResult').textContent='連線中斷，請重新讀回位址';}
+      };
+      try { await refresh(); } catch { /* Other firmware roles omit this endpoint. */ }
+    })();
+  </script>
   <script>
     function updateSettingVisibility() {
       const enableWifi = document.getElementById('enableWifi').checked;

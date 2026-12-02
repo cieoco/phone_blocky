@@ -112,7 +112,7 @@ public:
   // Only jsonTask may change ownership. end() joins the callback task before
   // clearing queued commands; the watchdog must stay disabled in OLED mode.
   void setSuspended(bool value) {
-    if (value == suspended_) return;
+    if (!address_ || value == suspended_) return;
     suspended_ = value;
     if (value) {
       initialized_ = false;
@@ -136,6 +136,7 @@ public:
     address_ = address;
     sdaPin_ = sdaPin;
     sclPin_ = sclPin;
+    if (!address_) return; // invalid NVS address: leave the bus available for repair
 
     // TwoWire::begin() 的從機路徑會失敗（`bad pin state`、`Bus busy, reinit`、
     // 佇列配置失敗），而且只在核心層 log_e，上層看不見。不檢查回傳值的話症狀
@@ -172,7 +173,7 @@ public:
   //   2. i2c_slave_free_resources() 會 vTaskDelete(i2c_slave_task)——在 callback
   //      內呼叫等於刪掉自己正在跑的 task。
   void checkLink() {
-    if (suspended_) return;
+    if (!address_ || suspended_) return;
     const uint32_t now = millis();
 
     // 兩種需要進來的狀況，判準完全不同：
