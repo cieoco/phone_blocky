@@ -3,7 +3,7 @@
 
 <head>
   <script src="competition_client.js?v=20261104-simple"></script>
-  <script src="accessory_owner.js?v=20261126-radio"></script>
+  <script src="accessory_owner.js?v=20261202-tune"></script>
   <meta charset="UTF-8">
   <title>📡 相關設定</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -150,6 +150,20 @@
       }
     }
   </style>
+<style>
+    #motor-tuning {border:1px solid #9ec5cf;border-radius:10px;background:white;padding:14px;margin:16px 0;color:#183943;scroll-margin:1rem}
+    #motor-tuning h4 {font-size:1.15rem;margin:0}
+    #motor-tuning p,#motor-tuning figcaption {font-size:.9rem;line-height:1.5}
+    #tune-inputs {border:0;padding:0;display:flex;align-items:end;gap:.5rem;flex-wrap:wrap}
+    #tune-inputs label {display:grid;gap:.25rem}
+    #tune-inputs input {width:6rem}
+    #motor-tuning button,#tune-inputs select,#tune-inputs input {min-height:44px;max-width:100%}
+    #motor-tuning button {background:#155c70;border:0;border-radius:6px;color:white;padding:8px 13px;cursor:pointer}
+    #motor-tuning #tune-stop {background:#a12929;margin-top:.5rem}
+    #motor-tuning figure {margin:12px 0} #tune-chart {display:block;width:100%;background:#f2f7f8}
+    #motor-tuning textarea {width:100%;height:8rem}
+    </style>
+    <script src="motor-tuning.js?v=1" defer></script>
 </head>
 
 <body>
@@ -312,6 +326,24 @@
         </div>
       </div>
 
+      <section id="motor-tuning" aria-labelledby="tune-title">
+        <h4 id="tune-title">M3／M4 馬達調校</h4>
+        <p>架空車輪或卸下負載，停止積木程式。用同一顆馬達分別量測低、高兩段 PWM。每次從靜止開始，板子會重設兩路編碼器計數，三秒後停轉。</p>
+        <fieldset id="tune-inputs">
+          <label>測試馬達 <select id="sysid_motor"><option value="3">M3</option><option value="4">M4</option></select></label>
+          <label>測試 PWM（%） <input id="sysid_voltage" type="number" min="-100" max="100" step="1" value="45" required></label>
+          <button type="button" id="sysid_btn">量測轉速（三秒）</button>
+        </fieldset>
+        <button type="button" id="tune-stop" hidden>中止本次測試</button>
+        <p id="tune-status" role="status">先測 45%，待馬達停穩後再測 75%。</p>
+        <figure aria-label="編碼器實測轉速"><svg viewBox="0 0 360 155" id="tune-chart" role="img" aria-label="橫軸時間（秒），縱軸轉速（RPM）"></svg>
+          <figcaption id="tune-legend">開始測試後會顯示轉速曲線。</figcaption></figure>
+        <details><summary>原始編碼器資料</summary><textarea id="sysid_results" readonly aria-label="時間與編碼器計數"></textarea></details>
+        <p id="tune-estimate" role="status"></p>
+        <button type="button" id="tune-apply" hidden>將建議值套用至 RAM</button>
+        <button type="button" id="tune-save" hidden>保存已驗證的參數至板上</button>
+        <p>選定的馬達用於量測。套用或保存會同時影響 M3、M4 的速度控制。永久保存使用本頁下方的管理密碼。</p>
+      </section>
       <!-- ④ 速度控制 PID -->
       <div style="background:#fff; border-radius:8px; padding:15px; margin-bottom:15px; border:1px solid #feb2b2;">
         <h5 style="margin:0 0 12px 0; color:#333; font-size:0.95em;">④ 速度控制 PID</h5>
@@ -338,42 +370,6 @@
         <p style="margin:6px 0 0 0; color:#718096; font-size:0.78em;">應用RAM：立即生效，重開機後恢復原值。寫NVS：持久儲存，需下方管理密碼。預設：只重設本區欄位。</p>
       </div>
 
-      <hr style="border: 0; border-top: 1px solid #feb2b2; margin: 20px 0;">
-
-      <h4 style="margin: 0 0 10px 0; color: #333;">🧪 SysId 系統識別測試</h4>
-      <div
-        style="background: #ebf8ff; border-radius: 8px; padding: 12px; margin-bottom: 15px; border-left: 4px solid #3182ce;">
-        <p style="margin: 0; color: #2c5282; font-size: 0.85em; line-height: 1.5;">
-          <strong>💡 SysId 測試步驟：</strong><br>
-          1. 確保馬達機構可自由轉動，無阻礙。<br>
-          2. 設定測試 PWM (建議 100-150)。<br>
-          3. 點擊「開始測試」，馬達將轉動 3 秒。<br>
-          4. 測試結束後，數據將直接顯示在下方。
-        </p>
-      </div>
-
-      <div style="display: flex; gap: 10px; margin-bottom: 15px;">
-        <select id="sysid_motor" style="flex: 1; padding: 8px; border-radius: 5px;">
-          <option value="3">馬達 M3</option>
-          <option value="4">馬達 M4</option>
-        </select>
-        <input type="number" id="sysid_voltage" value="100" placeholder="PWM"
-          style="width: 80px; padding: 8px; border-radius: 5px; border: 1px solid #ccc;">
-        <button type="button" id="sysid_btn" onclick="runSysId()"
-          style="background: #3182ce; color: white; border: none; padding: 8px 15px; border-radius: 5px; cursor: pointer; font-weight: bold;">開始測試</button>
-      </div>
-
-      <!-- 倒數計時與結果顯示 -->
-      <div id="sysid_status" style="display: none; text-align: center; margin-bottom: 15px;">
-        <div id="sysid_countdown" style="font-size: 2em; font-weight: bold; color: #3182ce;">3</div>
-        <div style="color: #4a5568; font-size: 0.9em;">測試進行中，請稍候...</div>
-      </div>
-
-      <div id="sysid_results_area" style="display: none;">
-        <label style="font-size: 0.9em; color: #4a5568;">測試結果 (Time, Ticks)：</label>
-        <textarea id="sysid_results" readonly
-          style="width: 100%; height: 150px; font-family: monospace; font-size: 0.85em; padding: 10px; border-radius: 8px; border: 1px solid #bee5eb; background: #f0f9ff; margin-top: 5px;"></textarea>
-      </div>
     </div>
 
     <form id="settingsForm" action="/setwifi" method="post">
@@ -545,11 +541,7 @@
         holdKi: parseFloat(document.getElementById('hold_ki').value),
         holdMaxDuty: parseInt(document.getElementById('hold_max').value)
       };
-      fetch('/api/motor/pid/apply', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
-      })
+      MotorTuning.writeConfig('/api/motor/pid/apply', data)
         .then(r => r.text())
         .then(t => showStatus(statusId, '✅ ' + t, 'success'))
         .catch(err => showStatus(statusId, '❌ 應用失敗：' + err, 'error'));
@@ -681,14 +673,20 @@
         .catch(err => hwShowStatus('❌ 應用失敗：' + err, 'error'));
     }
 
-    function hwSave(statusId) {
-      statusId = statusId || 'hw_status';
+    function motorSavePassword(statusId) {
       const pwd = document.getElementById('adminPassword').value;
       if (pwd !== '123456') {
         showStatus(statusId, '❌ 管理密碼錯誤，請在下方輸入管理密碼後再試', 'error');
         document.getElementById('adminPassword').focus();
-        return;
+        return null;
       }
+      return pwd;
+    }
+
+    function hwSave(statusId) {
+      statusId = statusId || 'hw_status';
+      const pwd = motorSavePassword(statusId);
+      if (!pwd) return;
       const hw = hwGetFields();
       const data = {
         kp: parseFloat(document.getElementById('pid_kp').value),
@@ -709,11 +707,7 @@
         holdMaxDuty: parseInt(document.getElementById('hold_max').value),
         adminPassword: pwd
       };
-      fetch('/api/motor/pid', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
-      })
+      MotorTuning.writeConfig('/api/motor/pid', data)
         .then(r => r.text())
         .then(t => showStatus(statusId, '✅ ' + t, 'success'))
         .catch(err => showStatus(statusId, '❌ 寫入 NVS 失敗：' + err, 'error'));
@@ -767,89 +761,10 @@
         adminPassword: pwd
       };
 
-      fetch('/api/motor/pid', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
-      })
+      MotorTuning.writeConfig('/api/motor/pid', data)
         .then(response => response.text())
         .then(text => alert(text))
         .catch(err => alert('儲存失敗: ' + err));
-    }
-
-    function runSysId() {
-      const motor = parseInt(document.getElementById('sysid_motor').value);
-      const voltage = parseInt(document.getElementById('sysid_voltage').value);
-      const btn = document.getElementById('sysid_btn');
-      const statusDiv = document.getElementById('sysid_status');
-      const countdownDiv = document.getElementById('sysid_countdown');
-      const resultsArea = document.getElementById('sysid_results_area');
-      const resultsText = document.getElementById('sysid_results');
-
-      if (confirm(`確定要對馬達 M${motor} 進行 SysId 測試嗎？馬達將轉動 3 秒！`)) {
-        // 隱藏舊結果，顯示倒數
-        resultsArea.style.display = 'none';
-        statusDiv.style.display = 'block';
-        btn.disabled = true;
-        btn.style.background = '#a0aec0';
-
-        fetch('/api/motor/sysid', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ motor: motor, voltage: voltage, start: true })
-        })
-          .then(async response => {
-            const text = await response.text();
-            if (!response.ok) throw Error(text);
-            return text;
-          })
-          .then(text => {
-            console.log(text);
-            // 開始網頁倒數
-            let timeLeft = 3;
-            countdownDiv.innerText = timeLeft;
-
-            const timer = setInterval(() => {
-              timeLeft--;
-              if (timeLeft > 0) {
-                countdownDiv.innerText = timeLeft;
-              } else {
-                clearInterval(timer);
-                statusDiv.style.display = 'none';
-                btn.disabled = false;
-                btn.style.background = '#3182ce';
-                fetchSysIdResults();
-              }
-            }, 1000);
-          })
-          .catch(err => {
-            alert('測試啟動失敗: ' + err);
-            statusDiv.style.display = 'none';
-            btn.disabled = false;
-            btn.style.background = '#3182ce';
-          });
-      }
-    }
-
-    function fetchSysIdResults() {
-      const resultsArea = document.getElementById('sysid_results_area');
-      const resultsText = document.getElementById('sysid_results');
-
-      fetch('/api/motor/sysid/results')
-        .then(response => response.json())
-        .then(data => {
-          if (data.results && data.results.length > 0) {
-            let formatted = "Time(ms), Ticks\n";
-            data.results.forEach(p => {
-              formatted += `${p.t}, ${p.v}\n`;
-            });
-            resultsText.value = formatted;
-            resultsArea.style.display = 'block';
-          } else {
-            alert("未取得測試數據，請檢查馬達與編碼器連線。");
-          }
-        })
-        .catch(err => console.error('無法取得 SysId 結果:', err));
     }
 
     document.getElementById('settingsForm').addEventListener('submit', function (e) {

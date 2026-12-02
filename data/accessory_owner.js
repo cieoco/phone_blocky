@@ -38,8 +38,10 @@
 
   // 只鎖會直接驅動輸出的頁面元件；韌體也會拒絕這些指令，這裡是讓學生一眼看懂。
   function lockDirectControls(locked) {
-    const sysId = document.getElementById('sysid_btn');
-    if (sysId) setDisabled(sysId, locked);
+    for (const id of ['sysid_btn','tune-apply','tune-save']) {
+      const control = document.getElementById(id);
+      if (control) setDisabled(control, locked);
+    }
     if (/\/joy(?:\.html)?$/.test(location.pathname)) {
       document.querySelectorAll('input[type="range"],select').forEach(el => setDisabled(el, locked));
       document.querySelectorAll('.joystick-section').forEach(el => { el.style.opacity = locked ? '.5' : ''; });
