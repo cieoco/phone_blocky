@@ -481,6 +481,8 @@ setup、if 分支與 repeat／while 迴圈同步執行；delay 與每圈迴圈�
 
 ## AMB82 色彩追蹤
 
+AprilTag 積木共用 `amb82_vision` 指令，需 `amb82_apriltag` 能力。欄位 `tagFresh`、`tagFound`、`tagPoseValid` 為 1／0。`tagId` 回傳第一個標籤 ID（0 也是有效 ID），未找到或 350 ms 未更新回 -1。平移 `tagXmm/tagYmm/tagZmm` 單位 mm，旋轉 `tagRoll10/tagPitch10/tagYaw10` 單位 0.1°，姿態無效時皆回 0。主控遙測對應 `data.amb82.aprilTag`。
+
 I2C 版的數值表達式 `{"command":"amb82_vision","field":"found"}` 讀取主控最近送來的色標觀測。
 `found` 為 1 或 0，`bearing10` 為水平角（0.1°，右正），`distanceMm` 為由目標寬度估算的毫米。
 視覺板回報未找到，或本板 350 ms 未收到更新時，依序回傳 0、0、-1。

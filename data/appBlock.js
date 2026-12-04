@@ -669,6 +669,20 @@ Blockly.Blocks['amb82_vision'] = {
   }
 };
 
+Blockly.Blocks['amb82_apriltag'] = {
+  init: function () {
+    this.appendDummyInput().appendField('AMB82 AprilTag').appendField(new Blockly.FieldDropdown([
+      ['標籤 ID', 'tagId'], ['資料新鮮（1／0）', 'tagFresh'], ['找到標籤（1／0）', 'tagFound'],
+      ['姿態有效（1／0）', 'tagPoseValid'], ['X（mm）', 'tagXmm'], ['Y（mm）', 'tagYmm'],
+      ['Z（mm）', 'tagZmm'], ['Roll（0.1°）', 'tagRoll10'], ['Pitch（0.1°）', 'tagPitch10'],
+      ['Yaw（0.1°）', 'tagYaw10']
+    ]), 'FIELD');
+    this.setOutput(true, 'Number');
+    this.setColour(190);
+    this.setTooltip('主控經 I²C 傳入的第一個標籤。未找到或逾時回 ID -1，姿態有效才使用 XYZ、RPY。');
+  }
+};
+
 Blockly.Blocks['tcs34725_read'] = {
   init: function () {
     this.appendDummyInput().appendField('讀取原始 RGBC')

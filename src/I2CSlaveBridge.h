@@ -61,6 +61,7 @@
 #define CMD_ACCESSORY_OWNER 0x68
 #define CMD_ACCESSORY_RUNTIME 0x69
 #define CMD_AMB82_VISION 0x6A
+#define CMD_AMB82_APRILTAG 0x6B
 
 // 傳輸框架 CRC 相容開關。兩端必須一致——主機 i2cESP32 與從機 motorControl
 // 目前皆為 0（無任何 env 開啟），單邊硬啟用會讓整條匯流排失效。
@@ -429,7 +430,7 @@ private:
 #endif
 
     // Sensor updates must not renew actuator ownership or watchdogs.
-    if (rxBuffer_[0] == CMD_AMB82_VISION) {
+    if (rxBuffer_[0] == CMD_AMB82_VISION || rxBuffer_[0] == CMD_AMB82_APRILTAG) {
       proc_.receiveVision(rxBuffer_, payloadLength);
       return;
     }

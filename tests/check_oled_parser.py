@@ -62,7 +62,7 @@ int main() {
 
   DynamicJsonDocument camera(512);
   camera["command"]="amb82_vision";
-  for (const char *field : {"found","bearing10","distanceMm","bad"}) {
+  for (const char *field : {"found","bearing10","distanceMm","tagFresh","tagFound","tagPoseValid","tagId","tagXmm","tagYmm","tagZmm","tagRoll10","tagPitch10","tagYaw10","bad"}) {
     camera["field"]=field;
     auto expr=parseValueExpression(camera.as<JsonVariantConst>());
     assert(bool(expr) == (std::string(field)!="bad"));

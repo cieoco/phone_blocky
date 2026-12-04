@@ -1117,6 +1117,7 @@ private:
     resp["oled_ssd1306_128x32"] = true;
 #if I2C_SLAVE_MODE
     resp["amb82_vision"] = true;
+    resp["amb82_apriltag"] = true;
 #endif
     resp["tcs34725"] = true;
     resp["tcs34725_extended"] = true;
@@ -2616,8 +2617,13 @@ public:
 #if I2C_SLAVE_MODE
       const char *field = obj["field"] | "";
       expr->kind = kind;
-      expr->auxPin = strcmp(field, "found") == 0 ? 0 : strcmp(field, "bearing10") == 0 ? 1 :
-                     strcmp(field, "distanceMm") == 0 ? 2 : -1;
+      static const char *const fields[] = {"found", "bearing10", "distanceMm", "tagFresh",
+          "tagFound", "tagPoseValid", "tagId", "tagXmm", "tagYmm", "tagZmm",
+          "tagRoll10", "tagPitch10", "tagYaw10"};
+      expr->auxPin = -1;
+      for (unsigned i = 0; i < sizeof(fields)/sizeof(fields[0]); ++i) {
+        if (strcmp(field, fields[i]) == 0) { expr->auxPin = i; break; }
+      }
       if (expr->auxPin < 0) return nullptr;
 #else
       return nullptr;
