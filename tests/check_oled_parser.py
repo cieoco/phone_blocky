@@ -119,8 +119,11 @@ with tempfile.TemporaryDirectory(prefix='oled-parser-') as folder:
     cpp = Path(folder) / 'test.cpp'
     exe = Path(folder) / 'test'
     cpp.write_text(test, encoding='utf-8')
+    import os
+    json_include = os.environ.get('ARDUINOJSON_INCLUDE',
+                                  str(root / '.pio/libdeps/esp32dev/ArduinoJson/src'))
     subprocess.run(['g++', '-std=c++11', '-Wall', '-Wextra', '-Werror',
-                    '-I' + str(root / '.pio/libdeps/esp32dev/ArduinoJson/src'),
+                    '-I' + json_include,
                     str(cpp), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 print('OLED/TCS firmware parser: value sources, channels, nested I2C conflicts and addresses: PASS')
