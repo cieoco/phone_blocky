@@ -41,3 +41,7 @@ config.py
 # Desktop tuner build outputs
 /motor_tuner/build*/
 /motor_tuner/dist/
+
+# Assistant tool outputs and remote attachments (not project sources)
+/.codex-remote-attachments/
+/Claude outputs/
