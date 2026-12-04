@@ -1,0 +1,141 @@
+    html,
+    body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: linear-gradient(135deg, #667eea 0%, #4d7fff 100%);
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      height: auto;
+      box-sizing: border-box;
+      min-height: 100vh;
+      margin: 0;
+      padding: 20px;
+    }
+
+    .container {
+      background: rgba(255, 255, 255, 0.95);
+      padding: 40px 48px;
+      border-radius: 20px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+      backdrop-filter: blur(10px);
+      text-align: center;
+      min-width: 320px;
+      max-width: 100%;
+      flex: none;
+      box-sizing: border-box;
+    }
+
+    h2 {
+      margin-bottom: 32px;
+      background: linear-gradient(45deg, #667eea, #4d7fff);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      letter-spacing: 2px;
+      font-size: 2.5em;
+      font-weight: 600;
+    }
+
+    form {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    label {
+      font-weight: bold;
+      color: #333;
+      margin-bottom: 4px;
+      text-align: left;
+      font-size: 1.1em;
+    }
+
+    input[type="text"],
+    input[type="password"],
+    input[type="number"] {
+      padding: 14px;
+      border: 1.5px solid #bfc9d1;
+      border-radius: 8px;
+      font-size: 1.2em;
+      outline: none;
+      transition: border 0.2s;
+      width: 100%;
+      box-sizing: border-box;
+      background: #f7faff;
+    }
+
+    input[type="text"]:focus,
+    input[type="password"]:focus,
+    input[type="number"]:focus {
+      border: 2px solid #2d5be3;
+      background: #fff;
+    }
+
+    input[type="submit"] {
+      background: linear-gradient(45deg, #667eea, #4d7fff);
+      color: #fff;
+      border: none;
+      border-radius: 15px;
+      padding: 16px;
+      font-size: 1.2em;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      margin-top: 10px;
+      box-shadow: 0 8px 20px rgba(102, 126, 234, 0.3);
+    }
+
+    input[type="submit"]:hover {
+      background: linear-gradient(45deg, #4d7fff, #667eea);
+      box-shadow: 0 12px 25px rgba(0, 0, 0, 0.15);
+      transform: translateY(-3px);
+    }
+
+    input[type="submit"]:active {
+      transform: translateY(-1px);
+    }
+
+    @media (max-width: 600px) {
+      .container {
+        padding: 18px 4vw;
+        min-width: unset;
+        border-radius: 10px;
+      }
+
+      .header {
+        flex-direction: row !important;
+        align-items: center !important;
+        gap: 10px;
+      }
+
+      .header h2 {
+        font-size: 1.2em !important;
+        margin: 0 !important;
+        flex: 1 !important;
+      }
+
+      .header button {
+        font-size: 0.8em !important;
+        padding: 8px 12px !important;
+        min-width: 70px !important;
+      }
+
+      input[type="text"],
+      input[type="password"],
+      input[type="number"],
+      input[type="submit"] {
+        font-size: 1em;
+        padding: 12px;
+      }
+
+      label {
+        font-size: 1em;
+      }
+    }

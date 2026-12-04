@@ -190,10 +190,6 @@ const MotorTuning = (() => {
       finally{writing=false;inputs.disabled=false;}
     }
     apply.onclick=()=>applyFit(false);save.onclick=()=>applyFit(true);
-    if(location.hash==='#motor-tuning'){
-      el('enablePID').checked=true;el('enablePID').dispatchEvent(new Event('change'));
-      el('motor-tuning').scrollIntoView();
-    }
   }
   return {init,writeConfig,speeds,analyze,estimate};
 })();

@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+
+<head>
+  <script src="competition_client.js?v=20261203-tuning"></script>
+  <script src="accessory_owner.js?v=20261202-tune"></script>
+  <meta charset="UTF-8">
+  <title>M3／M4 馬達調校</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="board-settings.css">
+<style>
+    #motor-tuning {border:1px solid #9ec5cf;border-radius:10px;background:white;padding:14px;margin:16px 0;color:#183943;scroll-margin:1rem}
+    #advanced-tuning {text-align:left;margin:18px 0}
+    #advanced-tuning summary {cursor:pointer;padding:12px 0;font-weight:bold}
+    #motor-tuning h4 {font-size:1.15rem;margin:0}
+    #motor-tuning p,#motor-tuning figcaption {font-size:.9rem;line-height:1.5}
+    #tune-inputs {border:0;padding:0;display:flex;align-items:end;gap:.5rem;flex-wrap:wrap}
+    #tune-inputs label {display:grid;gap:.25rem}
+    #tune-inputs input {width:6rem}
+    #motor-tuning button,#tune-inputs select,#tune-inputs input {min-height:44px;max-width:100%}
+    #motor-tuning button {background:#155c70;border:0;border-radius:6px;color:white;padding:8px 13px;cursor:pointer}
+    #motor-tuning #tune-stop {background:#a12929;margin-top:.5rem}
+    #motor-tuning figure {margin:12px 0} #tune-chart {display:block;width:100%;background:#f2f7f8}
+    #motor-tuning textarea {width:100%;height:8rem}
+    </style>
+    <script src="motor-tuning.js?v=2" defer></script>
+</head>
+
+<body>
+  <div class="container">
+    <div class="header"
+      style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+      <h2 style="margin: 0; flex: 1; text-align: center;">馬達調校</h2>
+      <button type="button" onclick="window.location.href='index.html'"
+        style="background: linear-gradient(45deg, #ff6b6b, #ee5a52); color: white; border: none; padding: 10px 20px; border-radius: 25px; cursor: pointer; font-weight: bold; box-shadow: 0 4px 15px rgba(255, 107, 107, 0.3); transition: all 0.3s ease; font-size: 0.9em; flex-shrink: 0;">
+        🏠 回首頁
+      </button>
+    </div>
+      <section id="motor-tuning" aria-labelledby="tune-title">
+        <h4 id="tune-title">M3／M4 馬達調校</h4>
+        <p>架空車輪或卸下負載，停止積木程式。用同一顆馬達分別量測低、高兩段 PWM。每次從靜止開始，板子會重設兩路編碼器計數，三秒後停轉。</p>
+        <fieldset id="tune-inputs">
+          <label>測試馬達 <select id="sysid_motor"><option value="3">M3</option><option value="4">M4</option></select></label>
+          <label>測試 PWM（%） <input id="sysid_voltage" type="number" min="-100" max="100" step="1" value="45" required></label>
+          <button type="button" id="sysid_btn">量測轉速（三秒）</button>
+        </fieldset>
+        <button type="button" id="tune-stop" hidden>中止本次測試</button>
+        <p id="tune-status" role="status">先測 45%，待馬達停穩後再測 75%。</p>
+        <figure aria-label="編碼器實測轉速"><svg viewBox="0 0 360 155" id="tune-chart" role="img" aria-label="橫軸時間（秒），縱軸轉速（RPM）"></svg>
+          <figcaption id="tune-legend">開始測試後會顯示轉速曲線。</figcaption></figure>
+        <details><summary>原始編碼器資料</summary><textarea id="sysid_results" readonly aria-label="時間與編碼器計數"></textarea></details>
+        <p id="tune-estimate" role="status"></p>
+        <button type="button" id="tune-apply" hidden>將建議值套用至 RAM</button>
+        <button type="button" id="tune-save" hidden>保存已驗證的參數至板上</button>
+        <p>選定的馬達用於量測。套用或保存會同時影響 M3、M4 的速度控制。永久保存使用本頁下方的管理密碼。</p>
+      </section>
+    <details id="advanced-tuning">
+      <summary>進階調整（手動 PID、編碼器與減速比）</summary>
+      <!-- ① 馬達種類 -->
+      <div style="background:#fff; border-radius:8px; padding:15px; margin-bottom:15px; border:1px solid #feb2b2;">
+        <h5 style="margin:0 0 10px 0; color:#333; font-size:0.95em;">① 馬達種類</h5>
+        <div style="display:flex; gap:24px; margin-bottom:8px;">
+          <label style="display:flex; align-items:center; cursor:pointer; font-size:0.95em; font-weight:normal;">
+            <input type="radio" name="motorType" value="lego" checked style="margin-right:8px; transform:scale(1.2);" onchange="selectMotorType('lego')">
+            🧱 樂高馬達
+          </label>
+          <label style="display:flex; align-items:center; cursor:pointer; font-size:0.95em; font-weight:normal;">
+            <input type="radio" name="motorType" value="hall" style="margin-right:8px; transform:scale(1.2);" onchange="selectMotorType('hall')">
+            ⚙️ 霍爾馬達
+          </label>
+        </div>
+        <p id="motorTypeDesc" style="margin:0; color:#718096; font-size:0.82em; line-height:1.5;">
+          樂高馬達：編碼器在輸出軸，角度用查找表，PPR 填輸出軸每圈脈衝數。
+        </p>
+      </div>
+
+      <!-- ② 硬體參數 -->
+      <div style="background:#fff; border-radius:8px; padding:15px; margin-bottom:15px; border:1px solid #feb2b2;">
+        <h5 style="margin:0 0 12px 0; color:#333; font-size:0.95em;">② 硬體參數</h5>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:15px; margin-bottom:12px;">
+          <div>
+            <label style="font-size:0.9em;">編碼器 PPR：</label>
+            <input type="number" id="hw_ppr" step="1" value="360">
+          </div>
+          <div id="hw_ratio_row" style="display:none;">
+            <label style="font-size:0.9em;">減速比 (Ratio)：</label>
+            <input type="number" id="hw_ratio" step="0.1" value="48.0">
+          </div>
+        </div>
+        <!-- encoderPos 與 posCtrlMode 由馬達種類自動設定 -->
+        <div style="display:none;">
+          <input type="radio" name="encoderPos" value="1" checked>
+          <input type="radio" name="encoderPos" value="0">
+          <input type="radio" name="posCtrlMode" value="0" checked>
+          <input type="radio" name="posCtrlMode" value="1">
+        </div>
+        <div id="hw_status" style="display:none; font-size:0.85em; margin-bottom:10px; padding:7px 10px; border-radius:6px; font-weight:bold;"></div>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+          <button type="button" onclick="hwFetch()"
+            style="background:#3182ce; color:white; border:none; padding:10px 6px; border-radius:7px; cursor:pointer; font-size:0.9em; font-weight:bold;">🔄 讀取</button>
+          <button type="button" onclick="hwSave()"
+            style="background:#e53e3e; color:white; border:none; padding:10px 6px; border-radius:7px; cursor:pointer; font-size:0.9em; font-weight:bold;">💾 寫入 NVS</button>
+          <button type="button" onclick="hwReset()"
+            style="background:#718096; color:white; border:none; padding:10px 6px; border-radius:7px; cursor:pointer; font-size:0.9em; font-weight:bold;">🏭 叫回預設</button>
+        </div>
+        <p style="margin:8px 0 0 0; color:#718096; font-size:0.78em;">寫入 NVS 需輸入下方管理密碼。樂高預設：PPR 360；霍爾預設：PPR 22、減速比 21.3。</p>
+      </div>
+
+      <!-- ③ 角度控制 -->
+      <div style="background:#fff; border-radius:8px; padding:15px; margin-bottom:15px; border:1px solid #feb2b2;">
+        <h5 style="margin:0 0 10px 0; color:#333; font-size:0.95em;">③ 角度控制</h5>
+        <div id="lego_angle_info"
+          style="background:#ebf8ff; border-radius:6px; padding:10px; font-size:0.85em; color:#2c5282; border-left:3px solid #3182ce;">
+          📋 查找表模式（自動）：樂高馬達使用固定查找表對應角度，不需要位置 PID 參數。
+        </div>
+        <div id="posPIDSection" style="display:none;">
+          <div style="background:#c6f6d5; border-radius:6px; padding:9px; margin-bottom:12px; font-size:0.82em; color:#276749;">
+            💡 建議先從 Kp=1.0、Ki=0、Kd=0 開始；加大 Kp 使馬達快速到位，出現震盪再加 Kd。
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px;">
+            <div><label style="font-size:0.9em;">位置 Kp：</label><input type="number" id="pos_kp" step="0.1" value="1.0"></div>
+            <div><label style="font-size:0.9em;">位置 Ki：</label><input type="number" id="pos_ki" step="0.01" value="0.0"></div>
+            <div><label style="font-size:0.9em;">位置 Kd：</label><input type="number" id="pos_kd" step="0.01" value="0.05"></div>
+            <div><label style="font-size:0.9em;">最大 PWM%：</label><input type="number" id="pos_max_duty" value="60" min="10" max="100"></div>
+          </div>
+          <div><label style="font-size:0.9em;">到達容許誤差 (°)：</label><input type="number" id="pos_tolerance" step="0.5" value="3.0"></div>
+          <div id="angle_status" style="display:none; font-size:0.85em; margin:10px 0 0 0; padding:7px 10px; border-radius:6px; font-weight:bold;"></div>
+          <div style="display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:6px; margin-top:10px;">
+            <button type="button" onclick="fetchPID('angle_status')"
+              style="background:#3182ce; color:white; border:none; padding:8px 4px; border-radius:7px; cursor:pointer; font-size:0.8em; font-weight:bold;">🔄 讀取</button>
+            <button type="button" onclick="applyPIDToRAM('angle_status')"
+              style="background:#38a169; color:white; border:none; padding:8px 4px; border-radius:7px; cursor:pointer; font-size:0.8em; font-weight:bold;">🔧 應用RAM</button>
+            <button type="button" onclick="hwSave('angle_status')"
+              style="background:#e53e3e; color:white; border:none; padding:8px 4px; border-radius:7px; cursor:pointer; font-size:0.8em; font-weight:bold;">💾 寫NVS</button>
+            <button type="button" onclick="resetAnglePID()"
+              style="background:#718096; color:white; border:none; padding:8px 4px; border-radius:7px; cursor:pointer; font-size:0.8em; font-weight:bold;">🏭 預設</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ③-2 角度保持 (Hold) -->
+      <div style="background:#fff; border-radius:8px; padding:15px; margin-bottom:15px; border:1px solid #feb2b2;">
+        <h5 style="margin:0 0 10px 0; color:#333; font-size:0.95em;">③-2 角度保持 (Hold)</h5>
+        <div style="background:#e6fffa; border-radius:6px; padding:9px; margin-bottom:12px; font-size:0.82em; color:#234e52; border-left:3px solid #38b2ac;">
+          💡 joy 角度模式到位後「咬住角度」的伺服式保持，樂高與霍爾都適用。被推離超過死區時靠積分慢慢加力夾回；進死區即放鬆。
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; margin-bottom:12px;">
+          <div><label style="font-size:0.9em;">死區 settle (°)：</label><input type="number" id="hold_settle" step="0.1" value="1.5" min="0.2" max="10"></div>
+          <div><label style="font-size:0.9em;">創爬 KI：</label><input type="number" id="hold_ki" step="0.5" value="8.0" min="0" max="50"></div>
+          <div><label style="font-size:0.9em;">夾持上限 PWM%：</label><input type="number" id="hold_max" value="60" min="10" max="100"></div>
+        </div>
+        <p style="margin:0 0 10px 0; color:#718096; font-size:0.78em;">收斂太慢→KI 調大；目標附近頂過頭/獵動→KI 調小或 settle 加大；夾不住→上限調大。</p>
+        <div id="hold_status" style="display:none; font-size:0.85em; margin:0 0 8px 0; padding:7px 10px; border-radius:6px; font-weight:bold;"></div>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:6px;">
+          <button type="button" onclick="fetchPID('hold_status')"
+            style="background:#3182ce; color:white; border:none; padding:8px 4px; border-radius:7px; cursor:pointer; font-size:0.8em; font-weight:bold;">🔄 讀取</button>
+          <button type="button" onclick="applyPIDToRAM('hold_status')"
+            style="background:#38a169; color:white; border:none; padding:8px 4px; border-radius:7px; cursor:pointer; font-size:0.8em; font-weight:bold;">🔧 應用RAM</button>
+          <button type="button" onclick="hwSave('hold_status')"
+            style="background:#e53e3e; color:white; border:none; padding:8px 4px; border-radius:7px; cursor:pointer; font-size:0.8em; font-weight:bold;">💾 寫NVS</button>
+          <button type="button" onclick="resetHold()"
+            style="background:#718096; color:white; border:none; padding:8px 4px; border-radius:7px; cursor:pointer; font-size:0.8em; font-weight:bold;">🏭 預設</button>
+        </div>
+      </div>
+
+      <!-- ④ 速度控制 PID -->
+      <div style="background:#fff; border-radius:8px; padding:15px; margin-bottom:15px; border:1px solid #feb2b2;">
+        <h5 style="margin:0 0 12px 0; color:#333; font-size:0.95em;">④ 速度控制 PID</h5>
+        <div style="background:#fffaf0; border-radius:6px; padding:9px; margin-bottom:12px; font-size:0.82em; color:#7b341e; border-left:3px solid #ed8936;">
+          💡 Kp/Ki/Kd 調整速度指令（cmd:speed）精準度。最小動力：克服啟動摩擦力，若馬達有聲音卻不轉請調大。
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:15px; margin-bottom:12px;">
+          <div><label style="font-size:0.9em;">Kp (比例)：</label><input type="number" id="pid_kp" step="0.1" value="2.0"></div>
+          <div><label style="font-size:0.9em;">Ki (積分)：</label><input type="number" id="pid_ki" step="0.01" value="0.0"></div>
+          <div><label style="font-size:0.9em;">Kd (微分)：</label><input type="number" id="pid_kd" step="0.1" value="0.1"></div>
+          <div><label style="font-size:0.9em;">最小動力 (PWM)：</label><input type="number" id="pid_min" value="60"></div>
+        </div>
+        <div id="speed_status" style="display:none; font-size:0.85em; margin:0 0 8px 0; padding:7px 10px; border-radius:6px; font-weight:bold;"></div>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:6px;">
+          <button type="button" onclick="fetchPID('speed_status')"
+            style="background:#3182ce; color:white; border:none; padding:8px 4px; border-radius:7px; cursor:pointer; font-size:0.8em; font-weight:bold;">🔄 讀取</button>
+          <button type="button" onclick="applyPIDToRAM('speed_status')"
+            style="background:#38a169; color:white; border:none; padding:8px 4px; border-radius:7px; cursor:pointer; font-size:0.8em; font-weight:bold;">🔧 應用RAM</button>
+          <button type="button" onclick="hwSave('speed_status')"
+            style="background:#e53e3e; color:white; border:none; padding:8px 4px; border-radius:7px; cursor:pointer; font-size:0.8em; font-weight:bold;">💾 寫NVS</button>
+          <button type="button" onclick="resetSpeedPID()"
+            style="background:#718096; color:white; border:none; padding:8px 4px; border-radius:7px; cursor:pointer; font-size:0.8em; font-weight:bold;">🏭 預設</button>
+        </div>
+        <p style="margin:6px 0 0 0; color:#718096; font-size:0.78em;">應用RAM：立即生效，重開機後恢復原值。寫NVS：持久儲存，需下方管理密碼。預設：只重設本區欄位。</p>
+      </div>
+
+    </details>
+    <p><label for="adminPassword">保存至板上的管理密碼</label>
+      <input type="password" id="adminPassword" autocomplete="off"></p>
+  </div>
+  <script>
+    function applyPIDToRAM(statusId) {
+      statusId = statusId || 'hw_status';
+      const data = {
+        kp: parseFloat(document.getElementById('pid_kp').value),
+        ki: parseFloat(document.getElementById('pid_ki').value),
+        kd: parseFloat(document.getElementById('pid_kd').value),
+        minSpeed: parseInt(document.getElementById('pid_min').value),
+        posCtrlMode: parseInt(document.querySelector('input[name="posCtrlMode"]:checked').value),
+        posKp: parseFloat(document.getElementById('pos_kp').value),
+        posKi: parseFloat(document.getElementById('pos_ki').value),
+        posKd: parseFloat(document.getElementById('pos_kd').value),
+        posMaxDuty: parseInt(document.getElementById('pos_max_duty').value),
+        posToleranceDeg: parseFloat(document.getElementById('pos_tolerance').value),
+        holdSettleDeg: parseFloat(document.getElementById('hold_settle').value),
+        holdKi: parseFloat(document.getElementById('hold_ki').value),
+        holdMaxDuty: parseInt(document.getElementById('hold_max').value)
+      };
+      MotorTuning.writeConfig('/api/motor/pid/apply', data)
+        .then(r => r.text())
+        .then(t => showStatus(statusId, '✅ ' + t, 'success'))
+        .catch(err => showStatus(statusId, '❌ 應用失敗：' + err, 'error'));
+    }
+
+    function selectMotorType(type) {
+      const isLego = type === 'lego';
+      document.querySelector(`input[name="motorType"][value="${type}"]`).checked = true;
+      document.getElementById('motorTypeDesc').textContent = isLego
+        ? '樂高馬達：編碼器在輸出軸，角度用查找表，PPR 填輸出軸每圈脈衝數。'
+        : '霍爾馬達：霍爾感測器在馬達軸，需填入馬達軸 PPR 與正確減速比。';
+      document.querySelector(`input[name="encoderPos"][value="${isLego ? '1' : '0'}"]`).checked = true;
+      document.querySelector(`input[name="posCtrlMode"][value="${isLego ? '0' : '1'}"]`).checked = true;
+      document.getElementById('hw_ratio_row').style.display = isLego ? 'none' : 'block';
+      document.getElementById('lego_angle_info').style.display = isLego ? 'block' : 'none';
+      document.getElementById('posPIDSection').style.display = isLego ? 'none' : 'block';
+    }
+
+    // PID 相關函式
+    function fetchPID(statusId) {
+      fetch('/api/motor/pid')
+        .then(response => response.json())
+        .then(data => {
+          document.getElementById('pid_kp').value = data.kp;
+          document.getElementById('pid_ki').value = data.ki;
+          document.getElementById('pid_kd').value = data.kd;
+          document.getElementById('pid_min').value = data.minSpeed;
+          document.getElementById('hw_ratio').value = data.gearRatio;
+          document.getElementById('hw_ppr').value = data.encoderPPR;
+
+          // 位置 PID
+          if (data.posKp !== undefined) {
+            document.getElementById('pos_kp').value = data.posKp;
+            document.getElementById('pos_ki').value = data.posKi;
+            document.getElementById('pos_kd').value = data.posKd;
+            document.getElementById('pos_max_duty').value = data.posMaxDuty;
+            document.getElementById('pos_tolerance').value = data.posToleranceDeg;
+          }
+
+          // 角度保持 (hold)
+          if (data.holdSettleDeg !== undefined) {
+            document.getElementById('hold_settle').value = data.holdSettleDeg;
+            document.getElementById('hold_ki').value = data.holdKi;
+            document.getElementById('hold_max').value = data.holdMaxDuty;
+          }
+
+          // 依回傳參數判斷馬達種類並更新 UI
+          const motorType = (data.posCtrlMode == 1 || data.encoderPos == 0) ? 'hall' : 'lego';
+          selectMotorType(motorType);
+          if (statusId) showStatus(statusId, '✅ 已從裝置讀取參數', 'success');
+        })
+        .catch(err => {
+          console.error('無法取得 PID 參數:', err);
+          if (statusId) showStatus(statusId, '❌ 讀取失敗：' + err, 'error');
+        });
+    }
+
+    function showStatus(targetId, msg, type) {
+      const el = document.getElementById(targetId);
+      if (!el) return;
+      const bg = { success: '#c6f6d5', error: '#fed7d7', info: '#bee3f8' };
+      const color = { success: '#276749', error: '#9b2c2c', info: '#2a4a8a' };
+      el.style.background = bg[type] || '#eee';
+      el.style.color = color[type] || '#333';
+      el.textContent = msg;
+      el.style.display = 'block';
+      setTimeout(() => { el.style.display = 'none'; }, 4000);
+    }
+
+    function hwShowStatus(msg, type) { showStatus('hw_status', msg, type); }
+
+    function resetSpeedPID() {
+      document.getElementById('pid_kp').value = 2.0;
+      document.getElementById('pid_ki').value = 0.0;
+      document.getElementById('pid_kd').value = 0.1;
+      document.getElementById('pid_min').value = 60;
+      showStatus('speed_status', 'ℹ️ 已還原速度 PID 預設（尚未應用或寫入）', 'info');
+    }
+
+    function resetAnglePID() {
+      document.getElementById('pos_kp').value = 1.0;
+      document.getElementById('pos_ki').value = 0.0;
+      document.getElementById('pos_kd').value = 0.05;
+      document.getElementById('pos_max_duty').value = 60;
+      document.getElementById('pos_tolerance').value = 3.0;
+      showStatus('angle_status', 'ℹ️ 已還原角度 PID 預設（尚未應用或寫入）', 'info');
+    }
+
+    function resetHold() {
+      document.getElementById('hold_settle').value = 1.5;
+      document.getElementById('hold_ki').value = 8.0;
+      document.getElementById('hold_max').value = 60;
+      showStatus('hold_status', 'ℹ️ 已還原角度保持預設（尚未應用或寫入）', 'info');
+    }
+
+    function hwGetFields() {
+      let encPos = 1;
+      for (const r of document.getElementsByName('encoderPos')) {
+        if (r.checked) { encPos = parseInt(r.value); break; }
+      }
+      return {
+        gearRatio: parseFloat(document.getElementById('hw_ratio').value),
+        encoderPPR: parseFloat(document.getElementById('hw_ppr').value),
+        encoderPos: encPos
+      };
+    }
+
+    function hwFetch() {
+      fetch('/api/motor/pid')
+        .then(r => r.json())
+        .then(data => {
+          document.getElementById('hw_ratio').value = data.gearRatio;
+          document.getElementById('hw_ppr').value = data.encoderPPR;
+          const motorType = (data.posCtrlMode == 1 || data.encoderPos == 0) ? 'hall' : 'lego';
+          selectMotorType(motorType);
+          hwShowStatus('✅ 已從裝置讀取目前機械參數', 'success');
+        })
+        .catch(err => hwShowStatus('❌ 讀取失敗：' + err, 'error'));
+    }
+
+    function hwApply() {
+      fetch('/api/motor/hw/apply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(hwGetFields())
+      })
+        .then(r => r.text())
+        .then(t => hwShowStatus('✅ ' + t, 'success'))
+        .catch(err => hwShowStatus('❌ 應用失敗：' + err, 'error'));
+    }
+
+    function motorSavePassword(statusId) {
+      const pwd = document.getElementById('adminPassword').value;
+      if (pwd !== '123456') {
+        showStatus(statusId, '❌ 管理密碼錯誤，請在下方輸入管理密碼後再試', 'error');
+        document.getElementById('adminPassword').focus();
+        return null;
+      }
+      return pwd;
+    }
+
+    function hwSave(statusId) {
+      statusId = statusId || 'hw_status';
+      const pwd = motorSavePassword(statusId);
+      if (!pwd) return;
+      const hw = hwGetFields();
+      const data = {
+        kp: parseFloat(document.getElementById('pid_kp').value),
+        ki: parseFloat(document.getElementById('pid_ki').value),
+        kd: parseFloat(document.getElementById('pid_kd').value),
+        minSpeed: parseInt(document.getElementById('pid_min').value),
+        gearRatio: hw.gearRatio,
+        encoderPPR: hw.encoderPPR,
+        encoderPos: hw.encoderPos,
+        posCtrlMode: parseInt(document.querySelector('input[name="posCtrlMode"]:checked').value),
+        posKp: parseFloat(document.getElementById('pos_kp').value),
+        posKi: parseFloat(document.getElementById('pos_ki').value),
+        posKd: parseFloat(document.getElementById('pos_kd').value),
+        posMaxDuty: parseInt(document.getElementById('pos_max_duty').value),
+        posToleranceDeg: parseFloat(document.getElementById('pos_tolerance').value),
+        holdSettleDeg: parseFloat(document.getElementById('hold_settle').value),
+        holdKi: parseFloat(document.getElementById('hold_ki').value),
+        holdMaxDuty: parseInt(document.getElementById('hold_max').value),
+        adminPassword: pwd
+      };
+      MotorTuning.writeConfig('/api/motor/pid', data)
+        .then(r => r.text())
+        .then(t => showStatus(statusId, '✅ ' + t, 'success'))
+        .catch(err => showStatus(statusId, '❌ 寫入 NVS 失敗：' + err, 'error'));
+    }
+
+    function hwReset() {
+      selectMotorType('lego');
+      document.getElementById('hw_ppr').value = 360;
+      document.getElementById('hw_ratio').value = 48.0;
+      hwShowStatus('ℹ️ 已還原為樂高預設值（PPR 360，尚未寫入）', 'info');
+    }
+
+    fetchPID();
+  </script>
+</body>
+</html>

@@ -75,7 +75,7 @@ const root = path.resolve(__dirname, '..');
     assert.equal(unlocked, true, 'sliders restored after reclaim');
 
     state = {...state,owner:'host',host_present:true};
-    await page.goto('http://blocky.test/set.html');
+    await page.goto('http://blocky.test/motor-tuning.html');
     await page.waitForFunction(()=>document.getElementById('sysid_btn')?.disabled);
     state = {...state,owner:'local'}; await wait();
     assert.equal(await page.locator('#sysid_btn').isDisabled(),false);

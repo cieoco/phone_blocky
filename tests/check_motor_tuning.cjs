@@ -55,7 +55,7 @@ assert.throws(()=>speeds([{t:0,v:0},{t:0,v:3}],720));
       }
       if(key.startsWith('/api/'))return json({});
       const filename=path.join(data,key==='/'?'index.html':key.slice(1));
-      if(key==='/set.html'){
+      if(key==='/motor-tuning.html'){
         // Substitute a test-only password in the existing manual save guard.
         const html=fs.readFileSync(filename,'utf8').replace(/(function motorSavePassword\(statusId\) \{[\s\S]*?if \(pwd !== )'[^']+'/, "$1'fixture'");
         return route.fulfill({contentType:'text/html; charset=utf-8',body:html});
@@ -63,7 +63,26 @@ assert.throws(()=>speeds([{t:0,v:0},{t:0,v:3}],720));
       return fs.existsSync(filename)?route.fulfill({path:filename}):route.fulfill({status:404});
     });
     await page.goto('http://board.test/');
+    await page.getByRole('link',{name:/連線與板子設定/}).click();
+    assert.equal(new URL(page.url()).pathname,'/set.html');
+    assert.equal(await page.locator('#sysid_btn, #pid_kp').count(),0);
+    await page.locator('#enableWifi').uncheck();
+    assert.equal(await page.locator('#settingsForm').getAttribute('action'),'/setnameonly');
+    await page.locator('#enableName').uncheck();
+    assert.ok(await page.locator('#submitBtn').isDisabled());
+    await page.locator('#enableWifi').check();
+    assert.ok(await page.locator('#submitBtn').isEnabled());
+    await page.goto('http://board.test/set.html#motor-tuning');
+    await page.waitForURL('**/motor-tuning.html');
+    await page.getByRole('button',{name:/回首頁/}).click();
     await page.getByRole('link',{name:/馬達調校/}).click();
+    assert.equal(new URL(page.url()).pathname,'/motor-tuning.html');
+    assert.equal(await page.locator('#settingsForm, #moduleAddressPanel').count(),0);
+    assert.equal(await page.locator('#pid_kp').isVisible(),false);
+    await page.locator('#advanced-tuning summary').click();
+    assert.ok(await page.locator('#pid_kp').isVisible());
+    await page.locator('#advanced-tuning summary').click();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     const id=name=>page.locator('#'+name);
     await id('sysid_btn').click();
     await page.waitForFunction(()=>document.querySelector('#tune-chart polyline') && document.querySelector('#tune-inputs').disabled);

@@ -128,7 +128,7 @@
     }
     // Preserve the existing page layout and controls; only their availability changes.
     const path = location.pathname;
-    if (/\/(set(?:\.html)?|hardware_test\.html)$/.test(path)) {
+    if (/\/(set(?:\.html)?|motor-tuning\.html|hardware_test\.html)$/.test(path)) {
       document.querySelectorAll('input,select,button').forEach(el => {
         if (!['competitionStop', 'competitionHandover'].includes(el.id)) setDisabled(el, locked);
       });
