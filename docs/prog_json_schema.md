@@ -478,3 +478,10 @@ AI 子集不是整個 Blockly 語言。Blockly 比較的數字積木會輸出 `{
 setup、if 分支與 repeat／while 迴圈同步執行；delay 與每圈迴圈都經 `programYield()` 讓出並更新控制。新 PROG 到達時跳出等待、迴圈與剩餘分支／setup，下一安全點套用新程式。這不等於即時硬體急停，實際延遲仍需實機驗證。
 
 照度／色溫公式參考 [ams DN40](https://www.mouser.com/pdfDocs/ColorSensors_AN000166_1-00-2.pdf)，GA=1，未做光學校正。
+
+## AMB82 色彩追蹤
+
+I2C 版的數值表達式 `{"command":"amb82_vision","field":"found"}` 讀取主控最近送來的色標觀測。
+`found` 為 1 或 0，`bearing10` 為水平角（0.1°，右正），`distanceMm` 為由目標寬度估算的毫米。
+視覺板回報未找到，或本板 350 ms 未收到更新時，依序回傳 0、0、-1。
+使用範例「觀察 AMB82 色標」可在繪圖頁看到三個數值。與 OLED／TCS34725 共用的對下角色互斥。

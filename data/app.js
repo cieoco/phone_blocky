@@ -6,6 +6,7 @@ var workspace;
 var ws;
 let boardOledSupport = false;
 let boardTcsSupport = false;
+let boardVisionSupport = false;
 let boardRgbSupport = false;
 let boardTcsExtended = false;
 let boardI2cRole = 'unknown';
@@ -15,6 +16,7 @@ function inspectI2cProgram(value, state = {oled:false, tcs:false, upstream:false
   if (Array.isArray(value)) { value.forEach(v => inspectI2cProgram(v, state)); return state; }
   if ((value.command || '').startsWith('oled_')) state.oled = true;
   if ((value.command || '').startsWith('tcs34725_')) { state.tcs = true; if (value.command === 'tcs34725_rgb') state.rgb = true; if (value.command !== 'tcs34725_read') state.tcsExtended = true; }
+  if (value.command === 'amb82_vision') { state.vision = true; state.upstream = true; }
   if ((value.command || '').startsWith('blockly_func_') || (value.functions || []).length) state.upstream = true;
   for (const key of ['pin','trigPin','echoPin']) if ([21,22].includes(Number(value[key]))) state.gpio = true;
   Object.values(value).forEach(v => inspectI2cProgram(v, state));
@@ -25,7 +27,7 @@ function updateI2cWarnings() {
   const blocks = workspace.getAllBlocks(false);
   const enabled = b => !(b.isEnabled && !b.isEnabled()) && !(b.getInheritedDisabled && b.getInheritedDisabled());
   const peripherals = blocks.filter(b => enabled(b) && (b.type.startsWith('oled_') || b.type.startsWith('tcs34725_')));
-  const conflicts = blocks.filter(b => enabled(b) && (b.type.startsWith('blockly_func_') ||
+  const conflicts = blocks.filter(b => enabled(b) && (b.type === 'amb82_vision' || b.type.startsWith('blockly_func_') ||
     ['PIN','TRIG','ECHO'].some(k => [21,22].includes(Number(b.getFieldValue(k))))));
   for (const b of blocks) {
     let warning = null;
@@ -302,6 +304,7 @@ function initWebSocket() {
 
   boardOledSupport = false;
   boardTcsSupport = false; boardRgbSupport = false; boardTcsExtended = false;
+  boardVisionSupport = false;
   boardI2cRole = 'unknown';
   socket.onopen = () => {
     appendSensorOutput("WebSocket 已連線");
@@ -322,6 +325,7 @@ function initWebSocket() {
       if (data.type === 'capabilities') {
         boardOledSupport = data.oled_ssd1306_128x32 === true;
         boardTcsSupport = data.tcs34725 === true;
+        boardVisionSupport = data.amb82_vision === true;
         boardRgbSupport = data.tcs34725_rgb === true;
         boardTcsExtended = data.tcs34725_extended === true;
         boardI2cRole = data.i2c_role || 'unknown';
@@ -348,7 +352,7 @@ function initWebSocket() {
   };
 
   socket.onclose = () => {
-    if (ws === socket) { ws = null; boardTcsSupport = false; boardRgbSupport = false; boardTcsExtended = false; boardOledSupport = false; boardI2cRole = 'unknown'; updateI2cWarnings(); }
+    if (ws === socket) { ws = null; boardVisionSupport = false; boardTcsSupport = false; boardRgbSupport = false; boardTcsExtended = false; boardOledSupport = false; boardI2cRole = 'unknown'; updateI2cWarnings(); }
     appendSensorOutput("連線關閉，2 秒後重連");
     if (wsReconnectEnabled && !wsReconnectTimer) {
       wsReconnectTimer = setTimeout(initWebSocket, WS_RECONNECT_DELAY_MS);
@@ -466,7 +470,8 @@ function buildProgJson(irNodes, ws = null) {
     throw new Error(`積木巢狀太深：目前 ${depth} 層，最多 ${MAX_BLOCK_DEPTH} 層（如果／重複／當…重複互相包的層數，呼叫副程式也算一層）`);
   }
   const resources = inspectI2cProgram(json);
-  if ((resources.oled || resources.tcs) && (json.phaseKit || resources.upstream || resources.gpio)) throw new Error(I2C_CONFLICT_TEXT);
+  if (((resources.oled || resources.tcs) && (json.phaseKit || resources.upstream || resources.gpio)) ||
+      (resources.vision && resources.gpio)) throw new Error(I2C_CONFLICT_TEXT);
   return json;
 }
 
@@ -580,6 +585,7 @@ function runBlocklyCode() {
     warnStrayBlocks(irNodes);
 
     if (ws && ws.readyState === WebSocket.OPEN) {
+      if (inspectI2cProgram(payload).vision && !boardVisionSupport) throw new Error('AMB82 積木需要支援視覺輸入的 esp32dev_i2c 韌體');
       if (inspectI2cProgram(payload).rgb && !boardRgbSupport) throw new Error('請更新韌體以讀取 0～255 RGB');
       if (inspectI2cProgram(payload).tcsExtended && !boardTcsExtended) throw new Error('請更新韌體以支援顏色感測器進階功能');
       if (inspectI2cProgram(payload).tcs && !boardTcsSupport) throw new Error('板子尚未確認支援 TCS34725，請更新韌體並重新連線');
@@ -637,6 +643,7 @@ function buildProgPayload() {
 async function saveFile() {
   try {
     const payload = buildProgPayload();
+    if (inspectI2cProgram(payload.json).vision && !boardVisionSupport) throw new Error('AMB82 積木需要支援視覺輸入的 esp32dev_i2c 韌體');
     if (inspectI2cProgram(payload.json).rgb && !boardRgbSupport) throw new Error('請更新韌體以讀取 0～255 RGB');
       if (inspectI2cProgram(payload.json).tcsExtended && !boardTcsExtended) throw new Error('請更新韌體以支援顏色感測器進階功能');
       if (inspectI2cProgram(payload.json).tcs && !boardTcsSupport) throw new Error('板子尚未確認支援 TCS34725，請更新韌體並重新連線');

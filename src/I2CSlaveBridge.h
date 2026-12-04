@@ -60,6 +60,7 @@
 // 舊韌體回 BAD_CMD，主控據此知道這塊板子沒有控制權概念，維持舊行為。
 #define CMD_ACCESSORY_OWNER 0x68
 #define CMD_ACCESSORY_RUNTIME 0x69
+#define CMD_AMB82_VISION 0x6A
 
 // 傳輸框架 CRC 相容開關。兩端必須一致——主機 i2cESP32 與從機 motorControl
 // 目前皆為 0（無任何 env 開啟），單邊硬啟用會讓整條匯流排失效。
@@ -117,6 +118,7 @@ public:
     if (value) {
       initialized_ = false;
       wire_.end();
+      proc_.clearVision();
       qHead_ = qTail_ = 0;
       txReady_ = false;
       txLength_ = 0;
@@ -426,6 +428,11 @@ private:
     payloadLength = length - 1;
 #endif
 
+    // Sensor updates must not renew actuator ownership or watchdogs.
+    if (rxBuffer_[0] == CMD_AMB82_VISION) {
+      proc_.receiveVision(rxBuffer_, payloadLength);
+      return;
+    }
     lastCommMs_ = millis();
     // checkLink() 用它區分「周邊卡住」與「這塊板子從來沒接過主機」。
     hasSeenMaster_ = true;

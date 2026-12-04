@@ -60,6 +60,15 @@ int main() {
     assert(!parseValueExpression(doc.as<JsonVariantConst>()));
   }
 
+  DynamicJsonDocument camera(512);
+  camera["command"]="amb82_vision";
+  for (const char *field : {"found","bearing10","distanceMm","bad"}) {
+    camera["field"]=field;
+    auto expr=parseValueExpression(camera.as<JsonVariantConst>());
+    assert(bool(expr) == (std::string(field)!="bad"));
+  }
+  assert(downstreamResourceConflict(camera.as<JsonVariantConst>()));
+  assert(!downstreamResourceConflict(camera.as<JsonVariantConst>(),true));
   for (const char *channel : {"r","g","b","c"}) {
     DynamicJsonDocument doc(512);
     doc["command"]="tcs34725_read"; doc["channel"]=channel;
@@ -122,7 +131,7 @@ with tempfile.TemporaryDirectory(prefix='oled-parser-') as folder:
     import os
     json_include = os.environ.get('ARDUINOJSON_INCLUDE',
                                   str(root / '.pio/libdeps/esp32dev/ArduinoJson/src'))
-    subprocess.run(['g++', '-std=c++11', '-Wall', '-Wextra', '-Werror',
+    subprocess.run(['g++', '-DI2C_SLAVE_MODE=1', '-std=c++11', '-Wall', '-Wextra', '-Werror',
                     '-I' + json_include,
                     str(cpp), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True)

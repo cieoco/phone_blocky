@@ -1093,6 +1093,12 @@ function getTranslator(blockType) {
         case 'tcs34725_is_color': case 'tcs34725_gain': case 'tcs34725_time':
             return block => new Tcs34725ExtendedNode(block);
         case 'tcs34725_rgb': return block => new Tcs34725ReadNode(block.getFieldValue('CHANNEL'), block.type);
+        case 'amb82_vision':
+            return block => {
+                const field = block.getFieldValue('FIELD');
+                if (!['found','bearing10','distanceMm'].includes(field)) throw new Error('未知的 AMB82 欄位');
+                return {toJson: () => ({command:'amb82_vision', field})};
+            };
         case 'tcs34725_read':
             return block => new Tcs34725ReadNode(block.getFieldValue('CHANNEL'));
         case 'oled_text': case 'oled_value': case 'oled_clear':

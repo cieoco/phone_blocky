@@ -20,6 +20,7 @@
 #include "config.h"
 #include "OledDisplay.h"
 #include "Tcs34725Sensor.h"
+#include "VisionObservation.h"
 #include "ControlTiming.h"
 
 // --- 效能優化：定義指令的枚舉和結構體 ---
@@ -119,6 +120,8 @@ class CommandProcessor
 {
 private:
 #if I2C_SLAVE_MODE
+  portMUX_TYPE visionMux = portMUX_INITIALIZER_UNLOCKED;
+  VisionObservation vision;
   std::atomic<uint32_t> networkReloadAt{0};
 #endif
   enum MotorRunMode {
@@ -1112,6 +1115,9 @@ private:
     DynamicJsonDocument resp(1024);
     resp["type"] = "capabilities";
     resp["oled_ssd1306_128x32"] = true;
+#if I2C_SLAVE_MODE
+    resp["amb82_vision"] = true;
+#endif
     resp["tcs34725"] = true;
     resp["tcs34725_extended"] = true;
     resp["tcs34725_rgb"] = true;
@@ -1366,6 +1372,24 @@ private:
   }
 
 public:
+#if I2C_SLAVE_MODE
+  void receiveVision(const uint8_t *frame, int length) {
+    portENTER_CRITICAL(&visionMux);
+    vision.receive(frame, length, millis());
+    portEXIT_CRITICAL(&visionMux);
+  }
+  void clearVision() {
+    portENTER_CRITICAL(&visionMux);
+    vision.clear();
+    portEXIT_CRITICAL(&visionMux);
+  }
+  int readVision(int field) {
+    portENTER_CRITICAL(&visionMux);
+    int value = vision.read(field, millis());
+    portEXIT_CRITICAL(&visionMux);
+    return value;
+  }
+#endif
   CommandProcessor(MotorController &mc, ServoController &sc, PWMManager &pm)
       : motorCtrl(mc), servoCtrl(sc), encoder(nullptr), pwmMgr(pm)
   {
@@ -2588,6 +2612,16 @@ public:
     } else if (strcmp(kind, "variable_get") == 0) {
       expr->kind = "variable_get";
       expr->variableName = obj["variableName"] | "";
+    } else if (strcmp(kind, "amb82_vision") == 0) {
+#if I2C_SLAVE_MODE
+      const char *field = obj["field"] | "";
+      expr->kind = kind;
+      expr->auxPin = strcmp(field, "found") == 0 ? 0 : strcmp(field, "bearing10") == 0 ? 1 :
+                     strcmp(field, "distanceMm") == 0 ? 2 : -1;
+      if (expr->auxPin < 0) return nullptr;
+#else
+      return nullptr;
+#endif
     } else if (strcmp(kind, "blockly_func_get") == 0) {
       expr->kind = "func_get";
       expr->funcIdx = parseIntOrString(obj["idx"], -1);
@@ -2694,23 +2728,24 @@ public:
 
   // 解析整份 PROG（setup / loop / 選用的 procedures），不碰執行中的資料；存檔驗證也用它。
   // procedures: [{"name":"…","params":["變數ID",…],"body":[…]}]
-  static bool programUsesDownstreamI2c(JsonVariantConst v) {
+  static bool programUsesDownstreamI2c(JsonVariantConst v, bool visionOnly = false) {
     if (v.is<JsonObjectConst>()) {
       const char *c = v["command"] | "";
-      if (strncmp(c, "oled_", 5) == 0 || strncmp(c, "tcs34725_", 9) == 0) return true;
+      if (visionOnly ? strcmp(c, "amb82_vision") == 0 :
+          (strncmp(c, "oled_", 5) == 0 || strncmp(c, "tcs34725_", 9) == 0)) return true;
       for (JsonPairConst p : v.as<JsonObjectConst>())
-        if (programUsesDownstreamI2c(p.value())) return true;
+        if (programUsesDownstreamI2c(p.value(), visionOnly)) return true;
     } else if (v.is<JsonArrayConst>()) {
-      for (JsonVariantConst x : v.as<JsonArrayConst>()) if (programUsesDownstreamI2c(x)) return true;
+      for (JsonVariantConst x : v.as<JsonArrayConst>()) if (programUsesDownstreamI2c(x, visionOnly)) return true;
     }
     return false;
   }
   // Validate nested expressions, procedures and raw JSON, not only top-level blocks.
-  static bool downstreamResourceConflict(JsonVariantConst v) {
+  static bool downstreamResourceConflict(JsonVariantConst v, bool gpioOnly = false) {
     if (v.is<JsonObjectConst>()) {
       const char *c = v["command"] | "";
-      if (strncmp(c, "blockly_func_", 13) == 0) return true;
-      if (v["functions"].is<JsonArrayConst>() && v["functions"].size()) return true;
+      if (!gpioOnly && (strcmp(c, "amb82_vision") == 0 || strncmp(c, "blockly_func_", 13) == 0 ||
+          (v["functions"].is<JsonArrayConst>() && v["functions"].size()))) return true;
       for (const char *key : {"pin", "trigPin", "echoPin"}) {
         if (!v[key].isNull()) {
           int pin = v[key].as<int>();
@@ -2718,9 +2753,9 @@ public:
         }
       }
       for (JsonPairConst p : v.as<JsonObjectConst>())
-        if (downstreamResourceConflict(p.value())) return true;
+        if (downstreamResourceConflict(p.value(), gpioOnly)) return true;
     } else if (v.is<JsonArrayConst>()) {
-      for (JsonVariantConst x : v.as<JsonArrayConst>()) if (downstreamResourceConflict(x)) return true;
+      for (JsonVariantConst x : v.as<JsonArrayConst>()) if (downstreamResourceConflict(x, gpioOnly)) return true;
     }
     return false;
   }
@@ -2751,7 +2786,9 @@ public:
         declared |= 1u << slot;
       }
     }
-    if (programUsesDownstreamI2c(doc.as<JsonVariantConst>()) && downstreamResourceConflict(doc.as<JsonVariantConst>())) {
+    const JsonVariantConst program = doc.as<JsonVariantConst>();
+    if ((programUsesDownstreamI2c(program) && downstreamResourceConflict(program)) ||
+        (programUsesDownstreamI2c(program, true) && downstreamResourceConflict(program, true))) {
       lastParseError = "i2c_role_conflict";
       return false;
     }
@@ -3228,6 +3265,9 @@ public:
     if (!expr) return 0;
     if (expr->kind == "constant") return expr->value;
     if (expr->kind == "variable_get") return getRuntimeVariable(expr->variableName);
+#if I2C_SLAVE_MODE
+    if (expr->kind == "amb82_vision") return readVision(expr->auxPin);
+#endif
     if (expr->kind == "func_get") {
       if (phased && expr->funcIdx >= 0 && expr->funcIdx < 8 &&
           (!externalFunctions_ || !externalFunctions_->hasValue(expr->funcIdx))) readUnsetAccessory = true;
