@@ -64,6 +64,7 @@
 #define CMD_AMB82_VISION 0x6A
 #define CMD_AMB82_APRILTAG 0x6B
 #define CMD_AMB82_OBJECTS 0x6C
+#define CMD_DIRECTORY 0x6D
 
 // 傳輸框架 CRC 相容開關。兩端必須一致——主機 i2cESP32 與從機 motorControl
 // 目前皆為 0（無任何 env 開啟），單邊硬啟用會讓整條匯流排失效。
@@ -327,6 +328,7 @@ private:
     uint8_t mode;
     float value;
     uint16_t sequence;
+    uint8_t functionId, functionType;
   };
   static constexpr uint8_t kQueueSize = 16;
 
@@ -605,6 +607,20 @@ private:
       break;
 
     // ── Blockly 對外功能（SDD §4）────────────────────────────────
+    case CMD_DIRECTORY: {
+      if (length != 3 || !funcs_.valid(rxBuffer_[1]) || rxBuffer_[2] > 1) {
+        lastCmdUnknown_ = true;
+        break;
+      }
+      const uint8_t idx = rxBuffer_[1], page = rxBuffer_[2];
+      const auto row = funcs_.entry(idx, &txBuffer_[0]);
+      txBuffer_[1] = idx; txBuffer_[2] = page;
+      txBuffer_[3] = row.type; txBuffer_[4] = row.id;
+      memcpy(txBuffer_ + 5, row.name + page * 12, 12);
+      txLength_ = 17;
+      txReady_ = true;
+      break;
+    }
     case CMD_FUNC_TABLE: // [64]
       handleFuncTable();
       break;
@@ -818,7 +834,7 @@ private:
       return;
     }
     const uint8_t idx = rxBuffer_[1];
-    if (!funcs_.valid(idx)) {
+    if (!funcs_.hostWritable(idx)) {
       lastCmdUnknown_ = true;
       return;
     }
@@ -840,9 +856,17 @@ private:
     }
     // 排隊而非直接寫：值的落地與 Blockly 直譯器同在主迴圈，避免與其讀取競態。
     const int pos = funcs_.isAnalog(idx) ? 5 : 4; // following optional flags
-    const uint16_t sequence = length == pos + 2 ?
+    const bool bound = length == pos + 4;
+    const uint16_t sequence = (bound || length == pos + 2) ?
         (uint16_t(rxBuffer_[pos]) << 8) | rxBuffer_[pos + 1] : 0;
-    enqueue(CMD_FUNC_SET, idx, flags, static_cast<float>(value), sequence);
+    const uint8_t id = bound ? rxBuffer_[pos + 2] : 0;
+    const auto row = funcs_.entry(idx);
+    const uint8_t type = row.type;
+    if (id != row.id || (bound && rxBuffer_[pos + 3] != type)) {
+      receipt(sequence, 3);
+      return;
+    }
+    enqueue(CMD_FUNC_SET, idx, flags, static_cast<float>(value), sequence, id, type);
   }
 
   // [66] -> [gen][bitmap_hi][bitmap_lo]，共 5 bytes（含框架）。
@@ -882,13 +906,16 @@ private:
   // ── 延後執行佇列 ──────────────────────────────────────────────────
   // callback 端：只塞資料，不碰馬達、不列印。佇列滿時丟棄並計數——
   // 丟棄優於阻塞，阻塞會直接撐爆主機的讀取時窗。
-  void enqueue(uint8_t cmd, uint8_t motor, uint8_t mode, float value, uint16_t sequence = 0) {
+  void enqueue(uint8_t cmd, uint8_t motor, uint8_t mode, float value, uint16_t sequence = 0,
+               uint8_t functionId = 0, uint8_t functionType = 0) {
     const uint8_t next = static_cast<uint8_t>((qHead_ + 1) % kQueueSize);
     if (next == qTail_) {
       droppedCount_++;
       receipt(sequence, 4);
       return;
     }
+    queue_[qHead_].functionId = functionId;
+    queue_[qHead_].functionType = functionType;
     queue_[qHead_].received = millis();
     queue_[qHead_].cmd = cmd;
     queue_[qHead_].motor = motor;
@@ -907,7 +934,7 @@ private:
     } else if (change == AccessoryOwner::BecameLocal) {
       const uint16_t mask = accessoryOwner().takeZeroOnLoss();
       for (uint8_t i = 0; i < BlocklyFunctions::kMaxFunctions; ++i) {
-        if (mask & (1u << i)) funcs_.setValue(i, 0);
+        if ((mask & (1u << i)) && funcs_.hostWritable(i)) funcs_.setValue(i, 0);
       }
       proc_.accessoryOwnerChanged(false);
     }
@@ -921,6 +948,11 @@ private:
   }
 
   void apply(const PendingCmd &c) {
+    if (c.cmd == CMD_FUNC_SET && (!funcs_.hostWritable(c.motor) || c.functionId != funcs_.entry(c.motor).id ||
+        c.functionType != funcs_.typeAt(c.motor))) {
+      receipt(c.sequence, 3);
+      return;
+    }
     if (c.cmd == CMD_FUNC_SET &&
         proc_.acceptPhaseValue(c.motor, static_cast<int16_t>(c.value), c.received)) {
       // Apply the ownership transition before the first autonomous block runs.

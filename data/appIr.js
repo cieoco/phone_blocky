@@ -1222,6 +1222,9 @@ function getTranslator(blockType) {
             return translateMotorZero;
         case "servo_set":
             return translateServoSet;
+        case "blockly_emit_event":
+            return block => ({toJson: () => ({command:"blockly_emit_event", idx:Number(block.getFieldValue("IDX"))})});
+        case "blockly_directory_entry":
         case "blockly_func_declare":
             return translateBlocklyFuncDeclare;
         case "blockly_func_get":
