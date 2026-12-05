@@ -481,6 +481,8 @@ setup、if 分支與 repeat／while 迴圈同步執行；delay 與每圈迴圈�
 
 ## AMB82 色彩追蹤
 
+模式切換是敘述積木 `{"command":"amb82_set_mode","mode":"color"}`，另一個合法值是 `apriltag`。需 I²C 版能力 `amb82_mode_switch` 與雙向 UART。相機依現有設計儲存模式後重新啟動；已在指定模式時不重啟。指令非同步，同一輪尚未送出的多個要求以最後一個為準。建議放在 setup 或流程轉場，取得新模式觀測後再使用讀值。
+
 AprilTag 積木共用 `amb82_vision` 指令，需 `amb82_apriltag` 能力。欄位 `tagFresh`、`tagFound`、`tagPoseValid` 為 1／0。`tagId` 回傳第一個標籤 ID（0 也是有效 ID），未找到或 350 ms 未更新回 -1。平移 `tagXmm/tagYmm/tagZmm` 單位 mm，旋轉 `tagRoll10/tagPitch10/tagYaw10` 單位 0.1°，姿態無效時皆回 0。主控遙測對應 `data.amb82.aprilTag`。
 
 I2C 版的數值表達式 `{"command":"amb82_vision","field":"found"}` 讀取主控最近送來的色標觀測。

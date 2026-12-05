@@ -23,7 +23,7 @@ parsers = section('  std::shared_ptr<BlocklyValueExpression> parseValueExpressio
                   '  int getRuntimeVariable(')
 parsers = 'std::shared_ptr<BlocklyValueExpression> parseValueExpression(' + parsers
 oled = section('          cmd.type = CMD_OLED;',
-               '        } else if (strcmp(commandStr, "plot_print") == 0)')
+               '        } else if (strcmp(commandStr, "amb82_set_mode") == 0)')
 resources = 'static bool programUsesDownstreamI2c(' + section(
     '  static bool programUsesDownstreamI2c(', '  bool parseProgramDoc(')
 # Compile the real parser statements; only hardware/Arduino dependencies are stubbed.
@@ -69,6 +69,9 @@ int main() {
   }
   assert(downstreamResourceConflict(camera.as<JsonVariantConst>()));
   assert(!downstreamResourceConflict(camera.as<JsonVariantConst>(),true));
+  camera["command"]="amb82_set_mode"; camera["mode"]="apriltag";
+  assert(programUsesDownstreamI2c(camera.as<JsonVariantConst>(),true));
+  assert(downstreamResourceConflict(camera.as<JsonVariantConst>()));
   for (const char *channel : {"r","g","b","c"}) {
     DynamicJsonDocument doc(512);
     doc["command"]="tcs34725_read"; doc["channel"]=channel;

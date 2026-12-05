@@ -37,6 +37,7 @@ enum CommandType {
   CMD_SERVO,
   CMD_PRINT,
   CMD_PLOT,
+  CMD_AMB82_SET_MODE,
   CMD_OLED,
   CMD_TCS_CONFIG,
   CMD_VARIABLE_DECLARE,
@@ -122,6 +123,8 @@ private:
 #if I2C_SLAVE_MODE
   portMUX_TYPE visionMux = portMUX_INITIALIZER_UNLOCKED;
   VisionObservation vision;
+  uint8_t requestedVisionMode = 0;
+  uint32_t modeRequestedAt = 0;
   std::atomic<uint32_t> networkReloadAt{0};
 #endif
   enum MotorRunMode {
@@ -1118,6 +1121,7 @@ private:
 #if I2C_SLAVE_MODE
     resp["amb82_vision"] = true;
     resp["amb82_apriltag"] = true;
+    resp["amb82_mode_switch"] = true;
 #endif
     resp["tcs34725"] = true;
     resp["tcs34725_extended"] = true;
@@ -1379,8 +1383,22 @@ public:
     vision.receive(frame, length, millis());
     portEXIT_CRITICAL(&visionMux);
   }
+  uint8_t visionModeRequest() {
+    portENTER_CRITICAL(&visionMux);
+    if (millis() - modeRequestedAt >= 15000) requestedVisionMode = 0;
+    const uint8_t mode = requestedVisionMode;
+    portEXIT_CRITICAL(&visionMux);
+    return mode;
+  }
+  void setVisionModeRequest(uint8_t mode) {
+    portENTER_CRITICAL(&visionMux);
+    requestedVisionMode = mode;
+    modeRequestedAt = millis();
+    portEXIT_CRITICAL(&visionMux);
+  }
   void clearVision() {
     portENTER_CRITICAL(&visionMux);
+    requestedVisionMode = 0;
     vision.clear();
     portEXIT_CRITICAL(&visionMux);
   }
@@ -1681,6 +1699,9 @@ public:
     pendingProgram = false;
     if (progMutex) xSemaphoreGive(progMutex);
 
+#if I2C_SLAVE_MODE
+    setVisionModeRequest(0);
+#endif
     if (phased || wasPhased) {
       cancelPhaseOutputs();
       if (wasPhased && !phased && !haveDecls) haveDecls = true; // Retire system slots on editor STOP.
@@ -2737,7 +2758,7 @@ public:
   static bool programUsesDownstreamI2c(JsonVariantConst v, bool visionOnly = false) {
     if (v.is<JsonObjectConst>()) {
       const char *c = v["command"] | "";
-      if (visionOnly ? strcmp(c, "amb82_vision") == 0 :
+      if (visionOnly ? (strcmp(c, "amb82_vision") == 0 || strcmp(c, "amb82_set_mode") == 0) :
           (strncmp(c, "oled_", 5) == 0 || strncmp(c, "tcs34725_", 9) == 0)) return true;
       for (JsonPairConst p : v.as<JsonObjectConst>())
         if (programUsesDownstreamI2c(p.value(), visionOnly)) return true;
@@ -2750,7 +2771,7 @@ public:
   static bool downstreamResourceConflict(JsonVariantConst v, bool gpioOnly = false) {
     if (v.is<JsonObjectConst>()) {
       const char *c = v["command"] | "";
-      if (!gpioOnly && (strcmp(c, "amb82_vision") == 0 || strncmp(c, "blockly_func_", 13) == 0 ||
+      if (!gpioOnly && (strcmp(c, "amb82_vision") == 0 || strcmp(c, "amb82_set_mode") == 0 || strncmp(c, "blockly_func_", 13) == 0 ||
           (v["functions"].is<JsonArrayConst>() && v["functions"].size()))) return true;
       for (const char *key : {"pin", "trigPin", "echoPin"}) {
         if (!v[key].isNull()) {
@@ -3050,6 +3071,16 @@ public:
             for (unsigned int i = 0; i < cmd.message.length(); ++i)
               if (cmd.message[i] < 32 || cmd.message[i] > 126) return false;
           }
+        } else if (strcmp(commandStr, "amb82_set_mode") == 0) {
+#if I2C_SLAVE_MODE
+          const char *mode = jsonObj["mode"] | "";
+          if (!strcmp(mode, "color")) cmd.value = 1;
+          else if (!strcmp(mode, "apriltag")) cmd.value = 2;
+          else return false;
+          cmd.type = CMD_AMB82_SET_MODE;
+#else
+          return false;
+#endif
         } else if (strcmp(commandStr, "plot_print") == 0) {
           cmd.type = CMD_PLOT;
           cmd.plotSeries = jsonObj["series"] | "value";
@@ -3536,6 +3567,11 @@ public:
         }
         break;
       }
+      case CMD_AMB82_SET_MODE:
+#if I2C_SLAVE_MODE
+        setVisionModeRequest(cmd.value);
+#endif
+        break;
       case CMD_PLOT: {
         // 先看節流再讀值：要丟掉的那筆不必去量（超音波一次最多卡 30ms）
         PlotSeriesClock &clock = plotClockFor(cmd.plotSeries);

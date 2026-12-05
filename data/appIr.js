@@ -1093,6 +1093,12 @@ function getTranslator(blockType) {
         case 'tcs34725_is_color': case 'tcs34725_gain': case 'tcs34725_time':
             return block => new Tcs34725ExtendedNode(block);
         case 'tcs34725_rgb': return block => new Tcs34725ReadNode(block.getFieldValue('CHANNEL'), block.type);
+        case 'amb82_set_mode':
+            return block => {
+                const mode = block.getFieldValue('MODE');
+                if (!['color', 'apriltag'].includes(mode)) throw new Error('未知的 AMB82 模式');
+                return {toJson: () => ({command:'amb82_set_mode', mode})};
+            };
         case 'amb82_apriltag':
         case 'amb82_vision':
             return block => {

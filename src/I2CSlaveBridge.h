@@ -618,14 +618,17 @@ private:
     case CMD_ACCESSORY_RUNTIME: {
       const uint32_t ack = lastReceipt_.load();
       const bool networkProtocol = length >= 2 && rxBuffer_[1] == 2 && hasStaMac_;
+      const bool modeQuery = length == 3 && rxBuffer_[1] == 2 &&
+                             (rxBuffer_[2] == 0xa0 || rxBuffer_[2] == 0xa1);
       txBuffer_[0] = networkProtocol ? 2 : 1;
+      if (modeQuery) txBuffer_[0] |= 0x80 | (proc_.visionModeRequest() << 2);
       txBuffer_[1] = accessoryOwner().owner();
       txBuffer_[2] = proc_.accessoryProgramState();
       txBuffer_[3] = ack >> 24;
       txBuffer_[4] = ack >> 16;
       txBuffer_[5] = ack;
       txLength_ = 6;
-      if (networkProtocol && length == 3 && rxBuffer_[2] == 1) {
+      if (networkProtocol && length == 3 && (rxBuffer_[2] == 1 || rxBuffer_[2] == 0xa1)) {
         const uint32_t ip = staAddress_.load();
         txBuffer_[6] = staMacSuffix_[0];
         txBuffer_[7] = staMacSuffix_[1];

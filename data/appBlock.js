@@ -669,6 +669,18 @@ Blockly.Blocks['amb82_vision'] = {
   }
 };
 
+Blockly.Blocks['amb82_set_mode'] = {
+  init: function () {
+    this.appendDummyInput().appendField('AMB82 切換辨識模式').appendField(new Blockly.FieldDropdown([
+      ['色標追蹤', 'color'], ['AprilTag', 'apriltag']
+    ]), 'MODE');
+    this.setPreviousStatement(true);
+    this.setNextStatement(true);
+    this.setColour(190);
+    this.setTooltip('相機切換時會重新啟動。放在設定或流程轉場，等待新模式回傳資料。');
+  }
+};
+
 Blockly.Blocks['amb82_apriltag'] = {
   init: function () {
     this.appendDummyInput().appendField('AMB82 AprilTag').appendField(new Blockly.FieldDropdown([
