@@ -2,50 +2,47 @@
  <block type="arduino_setup" x="20" y="20">
    <statement name="SETUP_BODY">
    <block type="amb82_set_mode">
-     <field name="MODE">color</field>
-     <next>
-     <block type="arduino_delay">
-       <value name="DELAY_TIME">
-       <shadow type="math_number">
-         <field name="NUM">5000</field>
-       </shadow>
-       </value>
-       <next>
-       <block type="amb82_set_mode">
-         <field name="MODE">apriltag</field>
-       </block>
-       </next>
-     </block>
-     </next>
+     <field name="MODE">apriltag</field>
    </block>
    </statement>
    <next>
    <block type="arduino_loop">
      <statement name="LOOP_BODY">
      <block type="plot_print">
-       <field name="SERIES">fresh</field>
-       <field name="UNIT"></field>
+       <field name="SERIES">range</field>
+       <field name="UNIT">mm</field>
        <value name="VALUE">
-       <block type="amb82_apriltag">
-         <field name="FIELD">tagFresh</field>
+       <block type="amb82_vision">
+         <field name="FIELD">distanceMm</field>
        </block>
        </value>
        <next>
        <block type="plot_print">
-         <field name="SERIES">id</field>
+         <field name="SERIES">fresh</field>
          <field name="UNIT"></field>
          <value name="VALUE">
          <block type="amb82_apriltag">
-           <field name="FIELD">tagId</field>
+           <field name="FIELD">tagFresh</field>
          </block>
          </value>
          <next>
-         <block type="arduino_delay">
-           <value name="DELAY_TIME">
-           <shadow type="math_number">
-             <field name="NUM">200</field>
-           </shadow>
+         <block type="plot_print">
+           <field name="SERIES">id</field>
+           <field name="UNIT"></field>
+           <value name="VALUE">
+           <block type="amb82_apriltag">
+             <field name="FIELD">tagId</field>
+           </block>
            </value>
+           <next>
+           <block type="arduino_delay">
+             <value name="DELAY_TIME">
+             <shadow type="math_number">
+               <field name="NUM">200</field>
+             </shadow>
+             </value>
+           </block>
+           </next>
          </block>
          </next>
        </block>
