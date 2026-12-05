@@ -7,6 +7,7 @@
 #include "config.h"
 #if I2C_SLAVE_MODE
 #include "ModuleAddress.h"
+#include "KitNetEndpoint.h"
 #endif
 #include "competition/Student.h"
 #include <Arduino.h>
@@ -45,7 +46,44 @@ private:
   bool staWasConnected = false;        // 用來只在狀態「轉變」時印 log
 #if I2C_SLAVE_MODE
   std::mutex networkStateMutex; // Network loop writes, HTTP and USB read.
+  kitnet::Config hostNetwork;
+  uint16_t hostNetworkToken = 0;
+  uint32_t hostNetworkPoll = 0;
+  bool hostRadioOk = true;
   bool accessoryRadioSuspended = false;
+
+  bool serviceHostNetwork(uint32_t now) {
+    if (kitnet::endpoint().take(hostNetwork, hostNetworkToken)) {
+      ws.closeAll();
+      server.end();
+      WiFi.persistent(false);
+      WiFi.setAutoReconnect(false);
+      WiFi.mode(WIFI_OFF);
+      hostRadioOk = WiFi.getMode() == WIFI_OFF;
+      if (hostNetwork.mode == kitnet::Station) {
+        hostRadioOk = WiFi.mode(WIFI_STA);
+        if (hostRadioOk) {
+          WiFi.setAutoReconnect(true);
+          WiFi.begin(hostNetwork.ssid, hostNetwork.pass);
+        }
+      } else if (hostNetwork.mode == kitnet::Hotspot) {
+        hostRadioOk = WiFi.mode(WIFI_AP) && startAccessPoint();
+      }
+      if (hostRadioOk && hostNetwork.mode != kitnet::Off) server.begin();
+      hostNetworkPoll = now - 500;
+    }
+    if (now - hostNetworkPoll >= 500) {
+      hostNetworkPoll = now;
+      auto mode = WiFi.getMode();
+      bool joined = (mode & WIFI_STA) && WiFi.status() == WL_CONNECTED;
+      bool ap = (mode & WIFI_AP) && uint32_t(WiFi.softAPIP());
+      auto state = !hostRadioOk ? kitnet::Error : joined ? kitnet::Connected :
+                   ap ? kitnet::Advertising : mode == WIFI_OFF ? kitnet::Down : kitnet::Joining;
+      kitnet::endpoint().publish(hostNetworkToken, state, joined ? uint32_t(WiFi.localIP()) :
+                                 ap ? uint32_t(WiFi.softAPIP()) : 0);
+    }
+    return hostNetworkToken != 0;
+  }
   uint32_t radioRetryAt = 0;
 #endif
   std::atomic<uint32_t> restartAt{0};         // 延遲重開機（0 = 不重開）
@@ -839,7 +877,7 @@ public:
     }
 
 #if I2C_SLAVE_MODE
-    if (syncAccessoryRadio(now)) return;
+    if (serviceHostNetwork(now) || syncAccessoryRadio(now)) return;
     if (!cmdProcessor.networkSettingsError() && cmdProcessor.takeNetworkReload(now)) reloadNetworkSettings(now);
 #endif
     if (Student::paired() || Student::managed() || staSsid.length() == 0 || staPassword.length() == 0) return;

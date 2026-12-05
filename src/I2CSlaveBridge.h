@@ -1,5 +1,6 @@
 #ifndef I2C_SLAVE_BRIDGE_H
 #define I2C_SLAVE_BRIDGE_H
+#include "KitNetEndpoint.h"
 
 // phone_blocky I2C 從機橋接層
 //
@@ -430,6 +431,13 @@ private:
     payloadLength = length - 1;
 #endif
 
+    if (rxBuffer_[0] == kitnet::command) {
+      lastCommand_ = kitnet::command;
+      txLength_ = kitnet::endpoint().packet(rxBuffer_,payloadLength,txBuffer_);
+      txReady_ = txLength_ != 0;
+      txStagedAtMs_ = millis();
+      return; // Network supervision must never refresh an actuator lease.
+    }
     // Sensor updates must not renew actuator ownership or watchdogs.
     if (rxBuffer_[0] == CMD_AMB82_VISION || rxBuffer_[0] == CMD_AMB82_APRILTAG ||
         rxBuffer_[0] == CMD_AMB82_OBJECTS) {
