@@ -1096,8 +1096,17 @@ function getTranslator(blockType) {
         case 'amb82_set_mode':
             return block => {
                 const mode = block.getFieldValue('MODE');
-                if (!['color', 'apriltag'].includes(mode)) throw new Error('未知的 AMB82 模式');
+                if (!['color', 'apriltag', 'objects'].includes(mode)) throw new Error('未知的 AMB82 模式');
                 return {toJson: () => ({command:'amb82_set_mode', mode})};
+            };
+        case 'amb82_objects':
+            return block => {
+                const field = block.getFieldValue('FIELD');
+                const value = block.getFieldValue('CLASS');
+                const classId = Number(value);
+                if (!['objFresh','objCount','objFound','objClass','objScore','objX','objY'].includes(field) ||
+                    !/^(?:-1|[0-9]|[1-7][0-9])$/.test(value)) throw new Error('未知的 AMB82 物件欄位或類別');
+                return {toJson: () => ({command:'amb82_vision', field, classId})};
             };
         case 'amb82_apriltag':
         case 'amb82_vision':

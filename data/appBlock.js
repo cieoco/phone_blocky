@@ -672,12 +672,39 @@ Blockly.Blocks['amb82_vision'] = {
 Blockly.Blocks['amb82_set_mode'] = {
   init: function () {
     this.appendDummyInput().appendField('AMB82 切換辨識模式').appendField(new Blockly.FieldDropdown([
-      ['色標追蹤', 'color'], ['AprilTag', 'apriltag']
+      ['色標追蹤', 'color'], ['AprilTag', 'apriltag'], ['物件辨識', 'objects']
     ]), 'MODE');
     this.setPreviousStatement(true);
     this.setNextStatement(true);
     this.setColour(190);
-    this.setTooltip('相機切換時會重新啟動。放在設定或流程轉場，等待新模式回傳資料。');
+    this.setTooltip('搭配支援物件的新版相機可在 RAM 切換。放在設定或流程轉場，等待新模式回傳資料。');
+  }
+};
+
+const amb82ObjectLabels = [
+  '人 自行車 汽車 機車 飛機 巴士 火車 卡車 船 紅綠燈',
+  '消防栓 停車標誌 停車計時器 長椅 鳥 貓 狗 馬 羊 牛',
+  '大象 熊 斑馬 長頸鹿 背包 雨傘 手提包 領帶 行李箱 飛盤',
+  '滑雪板 滑雪單板 運動球 風箏 棒球棒 棒球手套 滑板 衝浪板 網球拍 水瓶',
+  '酒杯 杯子 叉子 刀 湯匙 碗 香蕉 蘋果 三明治 橘子',
+  '花椰菜 胡蘿蔔 熱狗 披薩 甜甜圈 蛋糕 椅子 沙發 盆栽 床',
+  '餐桌 馬桶 電視 筆電 滑鼠 遙控器 鍵盤 手機 微波爐 烤箱',
+  '烤麵包機 水槽 冰箱 書 時鐘 花瓶 剪刀 玩具熊 吹風機 牙刷'
+].join(' ').split(' ');
+
+Blockly.Blocks['amb82_objects'] = {
+  init: function () {
+    const categories = [['全部', '-1'], ...amb82ObjectLabels.map((name, id) => [name, String(id)])];
+    this.appendDummyInput().appendField('AMB82 物件辨識')
+      .appendField(new Blockly.FieldDropdown(categories), 'CLASS')
+      .appendField(new Blockly.FieldDropdown([
+        ['找到（1／0）','objFound'], ['資料新鮮（1／0）','objFresh'], ['數量','objCount'],
+        ['類別 ID','objClass'], ['信心（%）','objScore'],
+        ['中心 X（%）','objX'], ['中心 Y（%）','objY']
+      ]), 'FIELD');
+    this.setOutput(true, 'Number');
+    this.setColour(190);
+    this.setTooltip('最多回傳信心最高的七個物件。座標和信心取符合所選類別的第一個物件。');
   }
 };
 

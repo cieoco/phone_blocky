@@ -67,6 +67,11 @@ int main() {
     auto expr=parseValueExpression(camera.as<JsonVariantConst>());
     assert(bool(expr) == (std::string(field)!="bad"));
   }
+  camera["field"]="objX";
+  for (int id : {-2,-1,0,79,80}) {
+    camera["classId"]=id;
+    assert(bool(parseValueExpression(camera.as<JsonVariantConst>())) == (id>=-1 && id<80));
+  }
   assert(downstreamResourceConflict(camera.as<JsonVariantConst>()));
   assert(!downstreamResourceConflict(camera.as<JsonVariantConst>(),true));
   camera["command"]="amb82_set_mode"; camera["mode"]="apriltag";

@@ -1121,6 +1121,7 @@ private:
 #if I2C_SLAVE_MODE
     resp["amb82_vision"] = true;
     resp["amb82_apriltag"] = true;
+    resp["amb82_objects"] = true;
     resp["amb82_mode_switch"] = true;
 #endif
     resp["tcs34725"] = true;
@@ -1402,9 +1403,9 @@ public:
     vision.clear();
     portEXIT_CRITICAL(&visionMux);
   }
-  int readVision(int field) {
+  int readVision(int field, int classId) {
     portENTER_CRITICAL(&visionMux);
-    int value = vision.read(field, millis());
+    int value = vision.read(field, millis(), classId);
     portEXIT_CRITICAL(&visionMux);
     return value;
   }
@@ -2640,12 +2641,19 @@ public:
       expr->kind = kind;
       static const char *const fields[] = {"found", "bearing10", "distanceMm", "tagFresh",
           "tagFound", "tagPoseValid", "tagId", "tagXmm", "tagYmm", "tagZmm",
-          "tagRoll10", "tagPitch10", "tagYaw10"};
+          "tagRoll10", "tagPitch10", "tagYaw10", "objFresh", "objCount", "objFound",
+          "objClass", "objScore", "objX", "objY"};
       expr->auxPin = -1;
       for (unsigned i = 0; i < sizeof(fields)/sizeof(fields[0]); ++i) {
         if (strcmp(field, fields[i]) == 0) { expr->auxPin = i; break; }
       }
       if (expr->auxPin < 0) return nullptr;
+      expr->value = -1;
+      if (expr->auxPin >= 13 && obj.containsKey("classId")) {
+        if (!obj["classId"].is<int>()) return nullptr;
+        expr->value = obj["classId"].as<int>();
+        if (expr->value < -1 || expr->value >= 80) return nullptr;
+      }
 #else
       return nullptr;
 #endif
@@ -3076,6 +3084,7 @@ public:
           const char *mode = jsonObj["mode"] | "";
           if (!strcmp(mode, "color")) cmd.value = 1;
           else if (!strcmp(mode, "apriltag")) cmd.value = 2;
+          else if (!strcmp(mode, "objects")) cmd.value = 3;
           else return false;
           cmd.type = CMD_AMB82_SET_MODE;
 #else
@@ -3303,7 +3312,7 @@ public:
     if (expr->kind == "constant") return expr->value;
     if (expr->kind == "variable_get") return getRuntimeVariable(expr->variableName);
 #if I2C_SLAVE_MODE
-    if (expr->kind == "amb82_vision") return readVision(expr->auxPin);
+    if (expr->kind == "amb82_vision") return readVision(expr->auxPin, expr->value);
 #endif
     if (expr->kind == "func_get") {
       if (phased && expr->funcIdx >= 0 && expr->funcIdx < 8 &&

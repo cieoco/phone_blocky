@@ -481,7 +481,9 @@ setup、if 分支與 repeat／while 迴圈同步執行；delay 與每圈迴圈�
 
 ## AMB82 色彩追蹤
 
-模式切換是敘述積木 `{"command":"amb82_set_mode","mode":"color"}`，另一個合法值是 `apriltag`。需 I²C 版能力 `amb82_mode_switch` 與雙向 UART。相機依現有設計儲存模式後重新啟動；已在指定模式時不重啟。指令非同步，同一輪尚未送出的多個要求以最後一個為準。建議放在 setup 或流程轉場，取得新模式觀測後再使用讀值。
+模式切換是敘述積木 `{"command":"amb82_set_mode","mode":"color"}`，其餘合法值為 `apriltag` 與 `objects`。需 I²C 版能力 `amb82_mode_switch` 與雙向 UART。支援物件模式的相機在 RAM 切換辨識，開機預設由相機手動儲存。指令非同步，同一輪尚未送出的多個要求以最後一個為準。建議放在 setup 或流程轉場，取得新模式觀測後再使用讀值。
+
+物件積木輸出 `{"command":"amb82_vision","field":"objFound","classId":39}`，需 `amb82_objects` 能力。classId 為 COCO 0–79 或 -1（全部）。每個 NPU 結果最多傳信心最高的七項。objFresh 不受類別篩選；objCount 是符合的數量。objFound 為 0／1；objClass、objScore（%）、objX、objY（畫面中心位置 0–100%，右、下為正）回傳符合類別且信心最高的一項。未找到、不同模式或逾時 350 ms 時，class/X/Y 回 -1，其餘回 0。新鮮但無目標時 objFresh 仍為 1。主控遙測為 `data.amb82.objects.{fresh,items}`。
 
 AprilTag 積木共用 `amb82_vision` 指令，需 `amb82_apriltag` 能力。欄位 `tagFresh`、`tagFound`、`tagPoseValid` 為 1／0。`tagId` 回傳第一個標籤 ID（0 也是有效 ID），未找到或 350 ms 未更新回 -1。平移 `tagXmm/tagYmm/tagZmm` 單位 mm，旋轉 `tagRoll10/tagPitch10/tagYaw10` 單位 0.1°，姿態無效時皆回 0。主控遙測對應 `data.amb82.aprilTag`。
 

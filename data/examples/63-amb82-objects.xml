@@ -1,0 +1,82 @@
+<xml xmlns="https://developers.google.com/blockly/xml">
+ <block type="arduino_setup" x="20" y="20">
+   <statement name="SETUP_BODY">
+   <block type="amb82_set_mode">
+     <field name="MODE">objects</field>
+   </block>
+   </statement>
+   <next>
+   <block type="arduino_loop">
+     <statement name="LOOP_BODY">
+     <block type="plot_print">
+       <field name="SERIES">fresh</field>
+       <field name="UNIT"></field>
+       <value name="VALUE">
+       <block type="amb82_objects">
+         <field name="CLASS">-1</field>
+         <field name="FIELD">objFresh</field>
+       </block>
+       </value>
+       <next>
+       <block type="plot_print">
+         <field name="SERIES">class</field>
+         <field name="UNIT"></field>
+         <value name="VALUE">
+         <block type="amb82_objects">
+           <field name="CLASS">-1</field>
+           <field name="FIELD">objClass</field>
+         </block>
+         </value>
+         <next>
+         <block type="plot_print">
+           <field name="SERIES">score</field>
+           <field name="UNIT">%</field>
+           <value name="VALUE">
+           <block type="amb82_objects">
+             <field name="CLASS">-1</field>
+             <field name="FIELD">objScore</field>
+           </block>
+           </value>
+           <next>
+           <block type="plot_print">
+             <field name="SERIES">x</field>
+             <field name="UNIT">%</field>
+             <value name="VALUE">
+             <block type="amb82_objects">
+               <field name="CLASS">-1</field>
+               <field name="FIELD">objX</field>
+             </block>
+             </value>
+             <next>
+             <block type="plot_print">
+               <field name="SERIES">y</field>
+               <field name="UNIT">%</field>
+               <value name="VALUE">
+               <block type="amb82_objects">
+                 <field name="CLASS">-1</field>
+                 <field name="FIELD">objY</field>
+               </block>
+               </value>
+               <next>
+               <block type="arduino_delay">
+                 <value name="DELAY_TIME">
+                 <shadow type="math_number">
+                   <field name="NUM">200</field>
+                 </shadow>
+                 </value>
+               </block>
+               </next>
+             </block>
+             </next>
+           </block>
+           </next>
+         </block>
+         </next>
+       </block>
+       </next>
+     </block>
+     </statement>
+   </block>
+   </next>
+ </block>
+</xml>
