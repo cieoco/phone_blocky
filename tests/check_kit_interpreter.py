@@ -86,7 +86,7 @@ struct Interpreter {
     switch(cmd.type) {
 ''' + between('      case CMD_DELAY:', '      case CMD_MOTOR:') + between(
     '      case CMD_REPEAT: {', '      case CMD_PRINT: {') + between(
-    '      case CMD_MATCH_DRIVE:', '      case CMD_FUNC_SET:') + between(
+    '      case CMD_MATCH_DRIVE:', '      case CMD_EMIT_EVENT:') + between(
     '      case CMD_SERVO:', '      case CMD_IF:') + r'''
       case Motor: motor = 25; ++starts; break;
 
@@ -96,6 +96,15 @@ struct Interpreter {
   void beat(uint16_t w) { acceptPhaseValue(15,int16_t(w),clockMs); }
 };
 int main() {
+  BlocklyFunctions f;
+  BlocklyFunctions::Declaration rows[] = {{0,7,11,"query"}, {1,9,21,"command"}, {2,111,31,"event"}};
+  assert(f.applyDeclarations(rows,3) && !f.applyDeclarations(rows,3));
+  assert(!f.hostWritable(0) && f.hostWritable(1) && !f.hostWritable(2));
+  f.setValue(2,-1); f.emitEvent(2); assert(f.valueAt(2)==0); f.emitEvent(2); assert(f.valueAt(2)==1);
+  uint8_t gen=f.generation();
+  strcpy(rows[2].name,"renamed");
+  assert(f.applyDeclarations(rows,3) && f.generation()!=gen);
+  auto row=f.entry(2,&gen); assert(row.id==31 && !strcmp(row.name,"renamed") && gen==f.generation());
   for(auto block : {CMD_DELAY,CMD_REPEAT,CMD_WHILE}) {
     for(bool disconnect : {false,true}) {
       clockMs=1000;

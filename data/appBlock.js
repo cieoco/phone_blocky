@@ -617,6 +617,28 @@ Blockly.Blocks['blockly_func_declare'] = {
   }
 };
 
+Blockly.Blocks['blockly_directory_entry'] = {
+  init: function () {
+    this.appendDummyInput().appendField('通訊錄')
+      .appendField(new Blockly.FieldDropdown([['查詢','1'],['命令','2'],['事件','3']]), 'ROLE')
+      .appendField('名稱').appendField(new Blockly.FieldTextInput('我的功能'), 'NAME');
+    this.appendDummyInput().appendField('固定 ID').appendField(new Blockly.FieldNumber(1,1,255,1),'ID')
+      .appendField('本板功能槽').appendField(new Blockly.FieldDropdown(BLOCKLY_FUNC_INDEX_OPTIONS),'IDX');
+    this.appendDummyInput().appendField('資料').appendField(new Blockly.FieldDropdown([['數值','ANALOG'],['開關','DIGITAL']]),'KIND')
+      .appendField('單位').appendField(new Blockly.FieldDropdown([['無','0'],['毫米','1'],['公分','2'],['度','3'],['毫秒','4'],['百分比','5'],['次','6']]),'UNIT');
+    this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(60);
+    this.setTooltip('主控依板位址與固定 ID 辨認功能。查詢由本板更新，命令供主控寫入，事件固定使用發生次數。');
+  }
+};
+
+Blockly.Blocks['blockly_emit_event'] = {
+  init: function () {
+    this.appendDummyInput().appendField('發出事件・功能槽').appendField(new Blockly.FieldDropdown(BLOCKLY_FUNC_INDEX_OPTIONS),'IDX');
+    this.setPreviousStatement(true); this.setNextStatement(true); this.setColour(60);
+    this.setTooltip('執行一次，事件計數加一。請接在事件發生時執行的分支。');
+  }
+};
+
 Blockly.Blocks['blockly_func_get'] = {
   init: function () {
     this.appendDummyInput()

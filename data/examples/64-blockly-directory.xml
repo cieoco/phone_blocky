@@ -1,0 +1,92 @@
+<xml xmlns="https://developers.google.com/blockly/xml">
+ <block type="arduino_setup" x="20" y="20">
+   <statement name="SETUP_BODY">
+   <block type="blockly_directory_entry">
+     <field name="IDX">0</field>
+     <field name="ID">11</field>
+     <field name="ROLE">1</field>
+     <field name="NAME">目前顯示值</field>
+     <field name="KIND">ANALOG</field>
+     <field name="UNIT">0</field>
+     <next>
+     <block type="blockly_directory_entry">
+       <field name="IDX">1</field>
+       <field name="ID">21</field>
+       <field name="ROLE">2</field>
+       <field name="NAME">設定顯示值</field>
+       <field name="KIND">ANALOG</field>
+       <field name="UNIT">0</field>
+       <next>
+       <block type="blockly_directory_entry">
+         <field name="IDX">2</field>
+         <field name="ID">31</field>
+         <field name="ROLE">3</field>
+         <field name="NAME">顯示值已更新</field>
+         <field name="KIND">ANALOG</field>
+         <field name="UNIT">6</field>
+       </block>
+       </next>
+     </block>
+     </next>
+   </block>
+   </statement>
+   <next>
+   <block type="arduino_loop">
+     <statement name="LOOP_BODY">
+     <block type="controls_if">
+       <value name="IF0">
+       <block type="logic_compare">
+         <field name="OP">NEQ</field>
+         <value name="A">
+         <block type="blockly_func_get">
+           <field name="IDX">1</field>
+         </block>
+         </value>
+         <value name="B">
+         <block type="blockly_func_get">
+           <field name="IDX">0</field>
+         </block>
+         </value>
+       </block>
+       </value>
+       <statement name="DO0">
+       <block type="blockly_func_set">
+         <field name="IDX">0</field>
+         <value name="VALUE">
+         <block type="blockly_func_get">
+           <field name="IDX">1</field>
+         </block>
+         </value>
+         <next>
+         <block type="plot_print">
+           <field name="SERIES">value</field>
+           <field name="UNIT"></field>
+           <value name="VALUE">
+           <block type="blockly_func_get">
+             <field name="IDX">0</field>
+           </block>
+           </value>
+           <next>
+           <block type="blockly_emit_event">
+             <field name="IDX">2</field>
+           </block>
+           </next>
+         </block>
+         </next>
+       </block>
+       </statement>
+       <next>
+       <block type="arduino_delay">
+         <value name="DELAY_TIME">
+         <shadow type="math_number">
+           <field name="NUM">30</field>
+         </shadow>
+         </value>
+       </block>
+       </next>
+     </block>
+     </statement>
+   </block>
+   </next>
+ </block>
+</xml>

@@ -48,6 +48,7 @@ enum CommandType {
   CMD_WHILE,      // 當／直到：valueExpr = 條件，direction 'W'/'U'，nested_commands_then = 迴圈本體
   CMD_CALL,       // 呼叫副程式：value = 副程式索引，argExprs = 參數值
   CMD_MATCH_DRIVE,
+  CMD_EMIT_EVENT,
   CMD_FUNC_SET,   // 對外功能：把值寫回去讓主機讀得到（契約 §6.2）
 };
 
@@ -315,6 +316,38 @@ private:
   // 對外功能（Blockly 模組功能契約）。指標由 main.cpp 注入；未接 I2C 的
   // env（esp32dev）維持 nullptr，所有相關路徑都會安全略過。
   BlocklyFunctions *externalFunctions_ = nullptr;
+  static bool appendDirectoryEntry(JsonObjectConst o, int idx, std::vector<BlocklyFunctions::Declaration> &rows) {
+    BlocklyFunctions::Declaration d{};
+    d.idx = idx;
+    d.type = (o["analog"] | false) ? 1 : 0;
+    if (o["readable"] | false) d.type |= 2;
+    if (o.containsKey("role")) {
+      int role = o["role"] | -1, id = o["id"] | 0, unit = o["unit"] | -1;
+      const char *name = o["name"] | "";
+      if (role < 1 || role > 3 || id < 1 || id > 255 || unit < 0 || unit > 6 ||
+          !*name || strlen(name) > 24 || (role == 3 && (unit != 6 || d.type != 3)) ||
+          ((role != 2) != bool(d.type & 2))) return false;
+      d.type |= (role << 2) | (unit << 4);
+      d.id = id;
+      strcpy(d.name, name);
+    }
+    for (const auto &row : rows)
+      if (row.idx == idx || (d.id && row.id == d.id)) return false;
+    rows.push_back(d);
+    return true;
+  }
+  static bool readDirectory(JsonVariantConst list, std::vector<BlocklyFunctions::Declaration> &rows) {
+    if (list.isNull()) return true;
+    if (!list.is<JsonArrayConst>() || list.size() > BlocklyFunctions::kMaxFunctions) return false;
+    bool typed = false;
+    for (JsonObjectConst row : list.as<JsonArrayConst>()) {
+      const int idx = parseIntOrString(row["idx"], -1);
+      if (idx < 0 || idx >= BlocklyFunctions::kMaxFunctions || !appendDirectoryEntry(row, idx, rows)) return false;
+      typed |= rows.back().id != 0;
+    }
+    if (typed) for (const auto &row : rows) if (row.idx >= rows.size()) return false;
+    return true;
+  }
   std::vector<BlocklyFunctions::Declaration> pendingDeclarations;
   bool pendingDeclarationsValid = false;
 
@@ -1725,14 +1758,14 @@ public:
     oledErrorReported = false;
     colorErrorReported = false;
 
-    // 對外功能表在安全點套用。I2C callback 只會唯讀快照這張表，寫入者只有
-    // 這裡（主迴圈），所以不需要額外的鎖（BlocklyFunctions.h 的併發模型）。
+    // 對外功能表在安全點套用，I2C callback 讀取有版本的描述快照。
     if (haveDecls && externalFunctions_) {
       const uint8_t n = static_cast<uint8_t>(
           incomingDecls.size() > BlocklyFunctions::kMaxFunctions
               ? BlocklyFunctions::kMaxFunctions
               : incomingDecls.size());
       if (externalFunctions_->applyDeclarations(incomingDecls.data(), n)) {
+        accessoryOwner().takeZeroOnLoss(); // 整張表已歸零，舊槽位的斷線清理不可套在新程式上。
         // 只有真的變了才寫 NVS，重跑同一支程式不會消耗寫入次數。
         ProgramStore::setGeneration(externalFunctions_->generation());
         Serial.printf("[PROG] 對外功能表更新: count=%u gen=%u\n",
@@ -1787,8 +1820,11 @@ public:
     const String json = ProgramStore::loadJson();
     if (json.length() == 0) return;
 
+    StaticJsonDocument<128> filter;
+    filter["phaseKit"] = true;
+    filter["functions"] = true;
     DynamicJsonDocument doc(8192);
-    if (deserializeJson(doc, json) != DeserializationError::Ok) {
+    if (deserializeJson(doc, json, DeserializationOption::Filter(filter)) != DeserializationError::Ok) {
       Serial.println("[FUNC] 已存檔程式解析失敗，略過對外功能表");
       return;
     }
@@ -1799,16 +1835,7 @@ public:
     }
 
     std::vector<BlocklyFunctions::Declaration> decls;
-    for (JsonVariantConst item : doc["functions"].as<JsonArrayConst>()) {
-      if (!item.is<JsonObjectConst>()) continue;
-      JsonObjectConst o = item.as<JsonObjectConst>();
-      const int idx = parseIntOrString(o["idx"], -1);
-      if (idx < 0 || idx >= BlocklyFunctions::kMaxFunctions) continue;
-      uint8_t type = 0;
-      if (o["analog"] | false) type |= BlocklyFunctions::kTypeAnalog;
-      if (o["readable"] | false) type |= BlocklyFunctions::kTypeReadable;
-      decls.push_back({static_cast<uint8_t>(idx), type});
-    }
+    if (!readDirectory(doc["functions"], decls)) return;
 
     const uint8_t n = static_cast<uint8_t>(
         decls.size() > BlocklyFunctions::kMaxFunctions
@@ -2569,7 +2596,8 @@ public:
     std::vector<BlocklyCommand> newSetup;
     std::vector<BlocklyCommand> newLoop;
     std::vector<BlocklyProcedure> newProcedures;
-    if (!parseProgramDoc(doc, newSetup, newLoop, newProcedures)) {
+    std::vector<BlocklyFunctions::Declaration> newDecls;
+    if (!parseProgramDoc(doc, newSetup, newLoop, newProcedures, &newDecls)) {
       sendError(lastParseError ? lastParseError : "unsupported_or_invalid_program_command");
       return;
     }
@@ -2577,21 +2605,7 @@ public:
     // 對外功能表放在 PROG JSON 的**頂層**，不在 setup 裡（契約 §6.1）。
     // 理由：主機一套用新程式就要能讀到 0x64，不能等 setup 跑完——setup 裡
     // 可能有 delay，那段空窗主機會讀到舊表。
-    std::vector<BlocklyFunctions::Declaration> newDecls;
-    bool haveDecls = false;
-    if (doc.containsKey("functions") && doc["functions"].is<JsonArrayConst>()) {
-      haveDecls = true;
-      for (JsonVariantConst item : doc["functions"].as<JsonArrayConst>()) {
-        if (!item.is<JsonObjectConst>()) continue;
-        JsonObjectConst o = item.as<JsonObjectConst>();
-        const int idx = parseIntOrString(o["idx"], -1);
-        if (idx < 0 || idx >= BlocklyFunctions::kMaxFunctions) continue;
-        uint8_t type = 0;
-        if (o["analog"] | false) type |= BlocklyFunctions::kTypeAnalog;
-        if (o["readable"] | false) type |= BlocklyFunctions::kTypeReadable;
-        newDecls.push_back({static_cast<uint8_t>(idx), type});
-      }
-    }
+    bool haveDecls = doc["functions"].is<JsonArrayConst>();
 
     if (doc["phaseKit"] == 1) {
       for (const auto &decl : newDecls) {
@@ -2797,8 +2811,14 @@ public:
 
   bool parseProgramDoc(const JsonDocument &doc, std::vector<BlocklyCommand> &setupOut,
                        std::vector<BlocklyCommand> &loopOut,
-                       std::vector<BlocklyProcedure> &procsOut) {
+                       std::vector<BlocklyProcedure> &procsOut,
+                       std::vector<BlocklyFunctions::Declaration> *declarations = nullptr) {
     lastParseError = nullptr;
+    std::vector<BlocklyFunctions::Declaration> scratch;
+    if (!readDirectory(doc["functions"], declarations ? *declarations : scratch)) {
+      lastParseError = "invalid_directory";
+      return false;
+    }
     if (doc.containsKey("phaseKit")) {
 #if !I2C_SLAVE_MODE
       return false;
@@ -3114,6 +3134,10 @@ public:
             if (!v.is<int>() || v.as<int>() < -1000 || v.as<int>() > 1000) return false;
             cmd.axes[i] = v.as<int>();
           }
+        } else if (strcmp(commandStr, "blockly_emit_event") == 0) {
+          cmd.type = CMD_EMIT_EVENT;
+          cmd.funcIdx = parseIntOrString(jsonObj["idx"], -1);
+          if (cmd.funcIdx < 0 || cmd.funcIdx >= BlocklyFunctions::kMaxFunctions) return false;
         } else if (strcmp(commandStr, "blockly_func_set") == 0) {
           // 注意：對外功能的積木一定走**舊格式**分支。Blockly 的 IR 節點
           // （appIr.js）產生的是 `{"command": ...}`，只有直接指令才用 `"cmd"`。
@@ -3615,11 +3639,14 @@ public:
           publishPhase();
         }
         break;
+      case CMD_EMIT_EVENT:
+        if (externalFunctions_ && !(phased && cmd.funcIdx >= 8)) externalFunctions_->emitEvent(cmd.funcIdx);
+        break;
       case CMD_FUNC_SET:
         if (phased && cmd.funcIdx >= 8) break;
         // 把值寫回註冊表，主機下次讀 0x66 / 0x67 就看得到（契約 §6.2 的反向）。
         // setValue() 自己會把數位功能正規化成 0/1，並擋掉越界的 idx。
-        if (externalFunctions_ && cmd.funcIdx >= 0) {
+        if (externalFunctions_ && cmd.funcIdx >= 0 && cmd.funcIdx < BlocklyFunctions::kMaxFunctions && externalFunctions_->role(cmd.funcIdx) != 3) {
           externalFunctions_->setValue(static_cast<uint8_t>(cmd.funcIdx),
                                        static_cast<int16_t>(readBlocklyValue(cmd)));
         }

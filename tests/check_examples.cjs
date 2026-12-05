@@ -205,7 +205,7 @@ function allFakeBlocks(nodes) {
 // ---------------------------------------------------------------------------
 // Run the real front-end code, then validate every example end to end.
 // ---------------------------------------------------------------------------
-const context = vm.createContext({console, window: {addEventListener() {}}});
+const context = vm.createContext({console, TextEncoder, window: {addEventListener() {}}});
 vm.runInContext(read('data/appIr.js') + '\n' + read('data/appJson.js') + '\n' + read('data/app.js'), context);
 const specs = collectBlockSpecs();
 
@@ -273,6 +273,12 @@ for (const ex of manifest.examples) {
             return buildProgJson(parseWorkspaceToIR(ws), ws);
         })()
     `, context)));
+    if (ex.id === '64-blockly-directory') {
+        assert.deepEqual(prog.functions.map(d=>[d.idx,d.id,d.role,d.name,d.unit,d.readable]), [
+            [0,11,1,'目前顯示值',0,true],[1,21,2,'設定顯示值',0,false],[2,31,3,'顯示值已更新',6,true]
+        ]);
+        assert.ok(JSON.stringify(prog.loop).includes('"command":"blockly_emit_event","idx":2'));
+    }
     for (const servo of prog.setup.filter(c => c.cmd === 'servo')) {
         assert.equal(servo.deg, 90, `${file}: 舵機應從 90° 開始`);
     }
@@ -387,7 +393,7 @@ for (const ex of manifest.examples) {
         assert.ok(c && (c.cmd || c.command), `${file}: 產出了沒有 cmd/command 的指令 ${JSON.stringify(c)}`);
     }
 }
-assert.ok(totalBytes <= 160 * 1024, '範例總量超過 160 KB，LittleFS 空間要重新評估');
+assert.ok(totalBytes <= 164 * 1024, '範例總量超過 164 KiB，LittleFS 空間要重新評估');
 
 // Known-good output for the examples shipped today; catches silent protocol drift
 // (deg is fixed-point ×100, duty is signed ±100).

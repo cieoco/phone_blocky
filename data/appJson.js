@@ -67,7 +67,8 @@ function collectFunctionDeclarations(workspace) {
     const warnings = [];
 
     workspace.getAllBlocks(false).forEach(block => {
-        if (block.type !== 'blockly_func_declare') return;
+        const typed = block.type === 'blockly_directory_entry';
+        if (!typed && block.type !== 'blockly_func_declare') return;
         if (block.isInsertionMarker && block.isInsertionMarker()) return;
         // 停用的積木不算數（新舊 Blockly API 都顧到）
         const enabled = (typeof block.isEnabled === 'function') ? block.isEnabled() : !block.disabled;
@@ -77,9 +78,19 @@ function collectFunctionDeclarations(workspace) {
         if (!Number.isInteger(idx) || idx < 0 || idx > 15) return;
 
         if (byIdx.has(idx)) {
+            if (typed || byIdx.get(idx).role) throw Error(`通訊錄功能槽 ${idx} 重複`);
             // 同一個編號宣告兩次：沿用先出現的那個，並明確告知。
             // 靜默覆蓋會讓學生看到「我明明設成類比」卻拿到數位元件。
             warnings.push(`編號 ${idx} 被宣告了不只一次，採用最先出現的那個`);
+            return;
+        }
+        if (typed) {
+            const id = Number(block.getFieldValue('ID')), name = block.getFieldValue('NAME').trim();
+            const role = Number(block.getFieldValue('ROLE')), event = role === 3;
+            if ([...byIdx.values()].some(d => d.id === id)) throw Error('通訊錄固定 ID 重複：'+id);
+            if (!name || new TextEncoder().encode(name).length > 24) throw Error('通訊錄名稱限 1～24 個 UTF-8 位元組（最多八個中文字）');
+            byIdx.set(idx, {idx, id, name, role, unit:event ? 6 : Number(block.getFieldValue('UNIT')),
+                analog:event || block.getFieldValue('KIND') === 'ANALOG', readable:role !== 2});
             return;
         }
         byIdx.set(idx, {
@@ -95,6 +106,7 @@ function collectFunctionDeclarations(workspace) {
     // 主機生出一個對應不到任何積木的元件）。
     declarations.forEach((d, i) => {
         if (d.idx !== i) {
+            if (declarations.some(f => f.role)) throw Error('通訊錄功能槽須由 0 連續編號，固定 ID 可自由選擇');
             warnings.push(`編號不連續：預期 ${i} 卻是 ${d.idx}，主機會多生出用不到的元件`);
         }
     });
