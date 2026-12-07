@@ -53,7 +53,18 @@ private:
   bool accessoryRadioSuspended = false;
 
   bool serviceHostNetwork(uint32_t now) {
-    if (kitnet::endpoint().take(hostNetwork, hostNetworkToken)) {
+    bool changed = kitnet::endpoint().take(hostNetwork, hostNetworkToken);
+    if (accessoryOwner().hostOwns()) {
+      syncAccessoryRadio(now);
+      kitnet::endpoint().publish(hostNetworkToken, kitnet::Down, 0);
+      return true;
+    }
+    if (accessoryRadioSuspended && hostNetworkToken) {
+      accessoryRadioSuspended = false;
+      radioRetryAt = 0;
+      changed = true;
+    }
+    if (changed) {
       ws.closeAll();
       server.end();
       WiFi.persistent(false);
