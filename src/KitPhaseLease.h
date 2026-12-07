@@ -15,12 +15,12 @@ struct KitPhaseLease {
     armed = false;
     return true;
   }
-  Result accept(uint16_t incoming, uint32_t received, uint32_t now) {
+  Result accept(uint16_t incoming, uint32_t received, uint32_t now, bool manualPractice=false) {
     if (now - received >= 300) return Ignore;
     const unsigned next = incoming >> 14;
     const uint16_t id = incoming & 0x3fff;
     if (incoming != word && next) {
-      const bool start = next == 1 && armed && id == (word & 0x3fff) &&
+      const bool start = (next == 1 || (manualPractice && next == 2)) && armed && id == (word & 0x3fff) &&
                          (!seenMatch || id != lastMatch);
       const bool advance = phase() != 0 && next == unsigned(phase()) + 1 && id == lastMatch;
       if (!start && !advance) return Ignore;

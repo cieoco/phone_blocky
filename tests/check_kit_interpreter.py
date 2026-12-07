@@ -50,6 +50,9 @@ struct ServoSink {
 struct Interpreter {
   KitPhaseLease lease;
   bool phased=true, phaseCancelled=false, autoPending=false, pendingProgram=false;
+  bool threeBoardPhase=false,manualPractice=false;
+  uint16_t ps4Buttons=0;
+  uint32_t ps4ButtonsAt=0;
   int16_t axes[3]{}, phasePage[8]{};
   int motor=0, starts=0, phaseZeroMask=-1;
   int servoDeg[3]{0,90,90};
@@ -134,6 +137,36 @@ int main() {
         assert(p.acceptPhaseValue(9,1000,clockMs));
       }
     }
+  }
+  // Formal matches cannot skip autonomous. A manual rehearsal must skip it.
+  for (bool rehearsal : {false,true}) {
+    clockMs=100;
+    Interpreter q;
+    q.procedures={{"__kit_match_auto",{{Motor}}},{"__kit_match_manual",{{Motor}}}};
+    q.beat(17);
+    q.acceptPhaseValue(14,rehearsal?0x5d00:0x5c00,clockMs);
+    assert(q.phasePage[7]==0x3350 && q.phasePage[6]==(rehearsal?0x5d00:0x5c00));
+    q.beat(0x8011);
+    if (!rehearsal) {
+      assert(q.lease.phase()==0);
+      q.beat(0x4011); q.executeLoopCommands();
+      assert(q.starts==1 && !q.motor);
+      q.functions.setValue(2,77);
+      assert(!q.acceptPhaseValue(2,77,clockMs));
+      q.beat(0x8011);
+      assert(!q.functions.hasValue(2));
+    }
+    q.executeLoopCommands();
+    assert(!q.motor && q.lease.phase()==2);
+    q.beat(0xc011); q.executeLoopCommands();
+    assert(q.motor && q.starts==(rehearsal?1:2));
+    q.acceptPhaseValue(13,128,clockMs);
+    assert(q.ps4Buttons==128 && q.ps4ButtonsAt==clockMs);
+    clockMs+=300;
+    q.servicePhase();
+    assert(!q.ps4Buttons && !q.motor && !q.lease.phase());
+    q.beat(0xc011); q.executeLoopCommands();
+    assert(!q.motor);
   }
   // A servo driven from an accessory slot runs through the production CMD_SERVO handler.
   // Check the first handoff, stored angle, explicit zero and selective reset on lease loss.

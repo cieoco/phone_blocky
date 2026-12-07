@@ -357,6 +357,9 @@ private:
   bool phased = false, pendingPhased = false;
   bool phaseCancelled = false, autoPending = false;
   KitPhaseLease lease;
+  bool threeBoardPhase = false, manualPractice = false;
+  uint16_t ps4Buttons = 0;
+  uint32_t ps4ButtonsAt = 0;
   int phaseZeroMask = -1; // Configured by the host before autonomous starts.
   bool readUnsetAccessory = false;
   int16_t axes[3]{};
@@ -368,7 +371,8 @@ private:
     phasePage[3] = static_cast<uint16_t>(phasePage[3])+1;
     phasePage[4] = phased ? 0x4d31 : 0;
     phasePage[5] = lease.word;
-    phasePage[6] = phaseZeroMask < 0 ? 0x5b00 : 0x5a00 | phaseZeroMask;
+    phasePage[6] = phaseZeroMask < 0 ? 0x5b00 : threeBoardPhase ? (manualPractice ? 0x5d00 : 0x5c00) : 0x5a00 | phaseZeroMask;
+    phasePage[7] = 0x3350; // Three-board phase receiver with PS4 button input.
     portEXIT_CRITICAL(&phaseMux);
   }
   volatile bool pendingProgram = false;
@@ -1740,6 +1744,7 @@ public:
       cancelPhaseOutputs();
       if (wasPhased && !phased && !haveDecls) haveDecls = true; // Retire system slots on editor STOP.
       lease = {};
+      threeBoardPhase=manualPractice=false;
       phaseZeroMask = -1;
       publishPhase();
     }
@@ -2695,6 +2700,10 @@ public:
       expr->kind = "ultrasonic";
       expr->pin = parseIntOrString(obj["trigPin"], USER_ULTRASONIC_TRIG_PIN);
       expr->auxPin = parseIntOrString(obj["echoPin"], USER_ULTRASONIC_ECHO_PIN);
+    } else if (strcmp(kind,"ps4_button")==0) {
+      if (!obj["key"].is<unsigned>() || obj["key"].as<unsigned>()>=10) return nullptr;
+      expr->kind=kind;
+      expr->pin=obj["key"].as<unsigned>();
     } else if (strcmp(kind, "encoderRead") == 0) {
       // 編碼器讀值：M3/M4 才有。pin 借來放馬達編號、auxPin 放讀取項目，
       // 沿用 readSensorValue(BlocklyCommand) 既有的兩個欄位，不另開路徑。
@@ -3333,6 +3342,8 @@ public:
 
   int evaluateValueExpression(const std::shared_ptr<BlocklyValueExpression> &expr) {
     if (!expr) return 0;
+    if (expr->kind == "ps4_button") return threeBoardPhase && lease.phase()==3 &&
+        millis()-ps4ButtonsAt < 250 && (ps4Buttons & (1u<<expr->pin));
     if (expr->kind == "constant") return expr->value;
     if (expr->kind == "variable_get") return getRuntimeVariable(expr->variableName);
 #if I2C_SLAVE_MODE
@@ -3698,14 +3709,27 @@ public:
     if (!phased) return false;
     servicePhase();
     if (millis() - received >= 300) return true;
-    if (slot < 8) return lease.phase() != 3;
+    if (slot < 8) return lease.phase() != 3 && !(threeBoardPhase && lease.phase()==1);
+    if (slot==13 && threeBoardPhase && lease.phase()==3) {
+      ps4Buttons=uint16_t(value);
+      ps4ButtonsAt=received;
+      return true;
+    }
+    if (slot==14 && !lease.phase() && (uint16_t(value)==0x5c00 || uint16_t(value)==0x5d00)) {
+      manualPractice=uint16_t(value)==0x5d00;
+      threeBoardPhase=true;
+      phaseZeroMask=0;
+      publishPhase();
+      return true;
+    }
     if (slot == 14 && lease.phase() == 0 && (uint16_t(value) & 0xff00) == 0x5a00) {
+      threeBoardPhase=manualPractice=false;
       phaseZeroMask = uint8_t(value);
       publishPhase();
     }
     if (slot != 15 || (phaseZeroMask < 0 && (uint16_t(value) >> 14))) return true;
     const auto previous = lease.phase();
-    const auto update = lease.accept(static_cast<uint16_t>(value), received, millis());
+    const auto update = lease.accept(static_cast<uint16_t>(value), received, millis(), threeBoardPhase && manualPractice);
     if (update == KitPhaseLease::Change) {
       cancelPhaseOutputs();
       if (previous && !lease.phase()) phaseZeroMask = -1;
@@ -3718,6 +3742,11 @@ public:
 
   void cancelPhaseOutputs() {
     requestProgramStop(true);
+    ps4Buttons=0;
+    if (threeBoardPhase && externalFunctions_) {
+      for (unsigned i=0;i<8;++i)
+        if (externalFunctions_->hostWritable(i)) externalFunctions_->clearInput(i);
+    }
     if (externalFunctions_ && phaseZeroMask >= 0) {
       for (unsigned i = 0; i < 8; ++i)
         if (phaseZeroMask & (1u << i)) externalFunctions_->setValue(i, 0);

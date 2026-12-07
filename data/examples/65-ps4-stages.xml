@@ -1,0 +1,54 @@
+<xml xmlns="https://developers.google.com/blockly/xml">
+ <block type="match_auto" x="20" y="20">
+   <statement name="DO">
+   <block type="servo_set">
+     <field name="CH">1</field>
+     <value name="DEG">
+     <shadow type="math_number">
+       <field name="NUM">90</field>
+     </shadow>
+     </value>
+   </block>
+   </statement>
+ </block>
+ <block type="match_manual" x="20" y="220">
+   <statement name="DO">
+   <block type="controls_if">
+     <value name="IF0">
+     <block type="match_ps4_button">
+       <field name="KEY">7</field>
+     </block>
+     </value>
+     <statement name="DO0">
+     <block type="servo_set">
+       <field name="CH">1</field>
+       <value name="DEG">
+       <shadow type="math_number">
+         <field name="NUM">120</field>
+       </shadow>
+       </value>
+     </block>
+     </statement>
+     <statement name="ELSE">
+     <block type="servo_set">
+       <field name="CH">1</field>
+       <value name="DEG">
+       <shadow type="math_number">
+         <field name="NUM">90</field>
+       </shadow>
+       </value>
+     </block>
+     </statement>
+     <next>
+     <block type="arduino_delay">
+       <value name="DELAY_TIME">
+       <shadow type="math_number">
+         <field name="NUM">30</field>
+       </shadow>
+       </value>
+     </block>
+     </next>
+   </block>
+   </statement>
+ </block>
+</xml>

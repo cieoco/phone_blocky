@@ -1122,6 +1122,8 @@ function getTranslator(blockType) {
             return block => new Tcs34725ReadNode(block.getFieldValue('CHANNEL'));
         case 'oled_text': case 'oled_value': case 'oled_clear':
             return block => new OledNode(block);
+        case "match_ps4_button":
+            return block => ({toJson: () => ({command:'ps4_button',key:Number(block.getFieldValue('KEY'))})});
         case "match_auto":
         case "match_manual":
             return block => ({phase: block.type, body: parseBlockChain(block.getInputTargetBlock('DO'))});

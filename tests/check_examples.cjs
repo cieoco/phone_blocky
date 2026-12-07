@@ -341,6 +341,13 @@ for (const ex of manifest.examples) {
         }
     }
     assert.ok(Array.isArray(prog.setup) && Array.isArray(prog.loop), `${file}: 缺少 setup 或 loop`);
+    if (ex.id === '65-ps4-stages') {
+        assert.equal(prog.phaseKit,1);
+        const phases=Object.fromEntries(prog.procedures.map(p=>[p.name,p.body]));
+        assert.deepEqual(phases.__kit_match_manual[0].condition,{command:'ps4_button',key:7});
+        assert.equal(phases.__kit_match_auto.length,1);
+        continue;
+    }
     if (ex.id === '50-two-board-match' || ex.id === '58-sumo-match') {
         assert.equal(prog.phaseKit, 1);
         assert.deepEqual(prog.setup, []);

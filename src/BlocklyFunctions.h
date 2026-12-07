@@ -158,6 +158,11 @@ public:
     return true;
   }
 
+  void clearInput(uint8_t idx) {
+    if (!valid(idx)) return;
+    written_ &= ~(1u<<idx);
+    values_[idx]=0;
+  }
   bool hasValue(uint8_t idx) const { return valid(idx) && (written_ & (1u << idx)); }
 
   int16_t valueAt(uint8_t idx) const {

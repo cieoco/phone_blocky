@@ -10,6 +10,12 @@ for (const [type, label] of [['match_auto','當自主開始'], ['match_manual','
     this.setColour(25);
   }};
 }
+Blockly.Blocks.match_ps4_button = {init() {
+  this.appendDummyInput().appendField('PS4 按住').appendField(new Blockly.FieldDropdown(
+    ['↑','↓','←','→','△','×','□','○','L1','R1'].map((name,i)=>[name,String(i)])), 'KEY');
+  this.setOutput(true,'Boolean'); this.setColour(25);
+  this.setTooltip('三板正式賽的遙控階段有效。放在「遙控期間重複執行」判斷配件動作。');
+}};
 Blockly.Blocks.match_drive = {init() {
   this.appendDummyInput().appendField('自主底盤 ‰');
   for (const [key,label] of [['f','前進'],['l','左移'],['w','逆時針']]) {
