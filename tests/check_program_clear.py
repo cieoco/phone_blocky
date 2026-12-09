@@ -14,6 +14,7 @@ fake = r'''
 #include <cassert>
 #include <cstdio>
 #include <map>
+#include <mutex>
 #include <string>
 using nvs_handle_t = int;
 using esp_err_t = int;
@@ -45,6 +46,7 @@ int nvs_get_u8(int,const char *k,uint8_t *v) {
   *v=values[k]; return ESP_OK;
 }
 struct ProgramStore {
+  static std::recursive_mutex &storeMutex(){static std::recursive_mutex m;return m;}
   static bool partitionReady() {return dedicated && ready;}
 '''
 http = r'''

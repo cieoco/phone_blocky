@@ -4,11 +4,14 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <LittleFS.h>
+#include <esp_littlefs.h>
 #include <Preferences.h>
 #include <esp_partition.h>
 #include <nvs_flash.h>
 #include <nvs.h>
 #include <vector>
+#include <mutex>
+#include "ProgramMigration.h"
 
 // 單一 PROG 程式的持久化儲存。
 //
@@ -33,27 +36,14 @@ public:
 
   // xml 可直接指向請求緩衝（不必先複製成 String）
   static bool save(const String &json, const char *xml, size_t xmlLen, const String &source) {
+    std::lock_guard<std::recursive_mutex> lock(storeMutex());
     if (json.length() == 0) return false;
-    migrateLegacyIfNeeded();
-    Preferences prefs;
-    if (!openPrefs(prefs, false)) return false;
-
-    bool ok = putBlob(prefs, KEY_JSON, json.c_str(), json.length());
-    if (ok && xmlLen > 0) ok = putBlob(prefs, KEY_XML, xml, xmlLen);
-    if (ok && xmlLen == 0 && prefs.isKey(KEY_XML)) ok = prefs.remove(KEY_XML);
-
-    DynamicJsonDocument meta(256);
-    meta["source"] = source.length() > 0 ? source : "unknown";
-    meta["has_xml"] = xmlLen > 0;
-    String metaJson;
-    serializeJson(meta, metaJson);
-    if (ok) ok = prefs.putString(KEY_META, metaJson) == metaJson.length();
-    prefs.end();
-    return ok;
+    if (!migrateLegacyIfNeeded()) return false;
+    return writeProgram(json, xml, xmlLen, source);
   }
 
   static bool exists() {
-    migrateLegacyIfNeeded();
+    if (!migrateLegacyIfNeeded()) return false;
     Preferences prefs;
     bool found = openPrefs(prefs, true) && prefs.isKey(KEY_JSON);
     prefs.end();
@@ -61,17 +51,17 @@ public:
   }
 
   static bool hasXml() {
-    migrateLegacyIfNeeded();
+    if (!migrateLegacyIfNeeded()) return false;
     Preferences prefs;
     bool found = openPrefs(prefs, true) && prefs.isKey(KEY_XML);
     prefs.end();
     return found;
   }
 
-  static String loadJson() { migrateLegacyIfNeeded(); return getBlob(KEY_JSON); }
-  static String loadXml() { migrateLegacyIfNeeded(); return getBlob(KEY_XML); }
+  static String loadJson() { return migrateLegacyIfNeeded() ? getBlob(KEY_JSON) : String(); }
+  static String loadXml() { return migrateLegacyIfNeeded() ? getBlob(KEY_XML) : String(); }
   static String loadMeta() {
-    migrateLegacyIfNeeded();
+    if (!migrateLegacyIfNeeded()) return "{}";
     Preferences prefs;
     if (!openPrefs(prefs, true)) return "{}";
     String value = prefs.getString(KEY_META, "{}");
@@ -80,6 +70,7 @@ public:
   }
 
   static bool clear() {
+    std::lock_guard<std::recursive_mutex> lock(storeMutex());
     const bool dedicated = partitionReady();
     if (!dedicated && esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
         ESP_PARTITION_SUBTYPE_DATA_NVS, PARTITION)) return false;
@@ -122,6 +113,7 @@ public:
   // 只在功能表真的改變時才寫（BlocklyFunctions::applyDeclarations 回傳 true），
   // 所以不會有 NVS 寫入次數的疑慮。
   static uint8_t generation() {
+    if (!ensureNvsReady()) return 0;
     Preferences prefs;
     if (!openPrefs(prefs, true)) return 0;
     uint8_t g = prefs.getUChar(KEY_FUNC_GEN, 0);
@@ -130,6 +122,8 @@ public:
   }
 
   static bool setGeneration(uint8_t g) {
+    std::lock_guard<std::recursive_mutex> lock(storeMutex());
+    if (!ensureNvsReady()) return false;
     Preferences prefs;
     if (!openPrefs(prefs, false)) return false;
     const bool ok = prefs.putUChar(KEY_FUNC_GEN, g) == sizeof(uint8_t);
@@ -141,7 +135,8 @@ public:
   }
 
   static bool setAutorun(bool on) {
-    migrateLegacyIfNeeded();
+    std::lock_guard<std::recursive_mutex> lock(storeMutex());
+    if (!migrateLegacyIfNeeded()) return false;
     Preferences prefs;
     if (!openPrefs(prefs, false)) return false;
     bool ok = on ? prefs.putBool(KEY_AUTORUN, true) == 1
@@ -151,7 +146,7 @@ public:
   }
 
   static bool isAutorun() {
-    migrateLegacyIfNeeded();   // 開機 autorun 前要先把舊位置的設定搬過來
+    if (!migrateLegacyIfNeeded()) return false;   // 開機 autorun 前要先把舊位置的設定搬過來
     Preferences prefs;
     if (!openPrefs(prefs, true)) return false;
     bool on = prefs.getBool(KEY_AUTORUN, false);
@@ -173,8 +168,7 @@ private:
   static constexpr const char *KEY_MIGRATED = "migrated";    // 已處理 LittleFS 舊檔
   static constexpr const char *KEY_NVS_MOVED = "nvs_moved";  // 已處理預設 NVS 舊存檔
 
-  // 專用分割區是否存在且可用（只檢查一次）。分割區是新的、內容不是 NVS 格式時清空後再初始化；
-  // 這只發生在初始化失敗時，不會因為「namespace 還不存在」而清資料。
+  // A present but unreadable partition requires recovery. Never erase it automatically.
   static bool partitionReady() {
     static int state = -1;   // -1 未檢查、0 不可用、1 可用
     if (state >= 0) return state == 1;
@@ -186,13 +180,8 @@ private:
       return false;
     }
     esp_err_t err = nvs_flash_init_partition(PARTITION);
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-      Serial.println("[ProgramStore] 初始化 'prog' 分割區");
-      nvs_flash_erase_partition(PARTITION);
-      err = nvs_flash_init_partition(PARTITION);
-    }
     state = (err == ESP_OK) ? 1 : 0;
-    if (!state) Serial.printf("[ProgramStore] 'prog' 分割區無法使用 (err=%d)，改用預設 NVS\n", (int)err);
+    if (!state) Serial.printf("[ProgramStore] 'prog' 分割區無法使用 (err=%d)\n", (int)err);
     return state == 1;
   }
 
@@ -230,58 +219,70 @@ private:
     return value;
   }
 
-  // 預設 NVS 的舊存檔 → 專用分割區（一次性；搬完清掉舊的以釋放預設 NVS 空間）
-  static void migrateFromDefaultNvsIfNeeded() {
-    if (!partitionReady()) return;
-    Preferences dst;
-    if (!dst.begin(NAMESPACE, false, PARTITION)) return;
-    if (dst.isKey(KEY_JSON) || dst.getBool(KEY_NVS_MOVED, false)) { dst.end(); return; }
+  static bool writeProgram(const String &json, const char *xml, size_t xmlLen, const String &source) {
+    Preferences prefs;
+    if (!openPrefs(prefs, false)) return false;
 
-    Preferences src;
-    bool moved = true;
-    if (src.begin(NAMESPACE, false)) {
-      if (src.isKey(KEY_JSON)) {
-        String json = readBlob(src, KEY_JSON);
-        String xml = readBlob(src, KEY_XML);
-        moved = json.length() > 0 && putBlob(dst, KEY_JSON, json.c_str(), json.length());
-        if (moved && xml.length() > 0) moved = putBlob(dst, KEY_XML, xml.c_str(), xml.length());
-        if (moved && src.isKey(KEY_META)) dst.putString(KEY_META, src.getString(KEY_META, "{}"));
-      }
-      if (moved) {
-        if (src.getBool(KEY_AUTORUN, false)) dst.putBool(KEY_AUTORUN, true);
-        if (src.getBool(KEY_MIGRATED, false)) dst.putBool(KEY_MIGRATED, true);
-        src.clear();
-        Serial.println("[ProgramStore] 已將存檔搬到專用分割區 'prog'");
-      }
-      src.end();
-    }
-    if (moved) dst.putBool(KEY_NVS_MOVED, true);
-    dst.end();
+    bool ok = xmlLen == 0 || putBlob(prefs, KEY_XML, xml, xmlLen);
+    if (ok && xmlLen == 0 && prefs.isKey(KEY_XML)) ok = prefs.remove(KEY_XML);
+
+    DynamicJsonDocument meta(256);
+    meta["source"] = source.length() > 0 ? source : "unknown";
+    meta["has_xml"] = xmlLen > 0;
+    String metaJson;
+    serializeJson(meta, metaJson);
+    if (ok) ok = prefs.putString(KEY_META, metaJson) == metaJson.length();
+    // Publish the program last so an interrupted legacy import can retry.
+    if (ok) ok = putBlob(prefs, KEY_JSON, json.c_str(), json.length());
+    prefs.end();
+    return ok;
   }
 
-  static void migrateLegacyIfNeeded() {
-    static bool done = false;   // 每次開機只需檢查一次
-    if (done) return;
-    done = true;
-    migrateFromDefaultNvsIfNeeded();
+  static std::recursive_mutex &storeMutex() {
+    static std::recursive_mutex mutex;
+    return mutex;
+  }
 
+  static bool ensureNvsReady() {
+    std::lock_guard<std::recursive_mutex> lock(storeMutex());
+    static bool done = false;
+    if (done) return true;
+    if (partitionReady()) {
+      if (!programMigration::run()) {
+        Serial.println("[ProgramStore] NVS migration incomplete; retrying on next access");
+        return false;
+      }
+    } else if (esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
+                                        ESP_PARTITION_SUBTYPE_DATA_NVS, PARTITION)) return false;
+    done = true;
+    return true;
+  }
+
+  static bool migrateLegacyIfNeeded() {
+    std::lock_guard<std::recursive_mutex> lock(storeMutex());
+    static bool done = false;
+    if (done) return true;
+    if (!ensureNvsReady()) return false;
     Preferences prefs;
     // Read/write opens the namespace on the very first NVS boot too.
-    if (!openPrefs(prefs, false)) return;
+    if (!openPrefs(prefs, false)) return false;
     bool alreadyMigrated = prefs.isKey(KEY_JSON) || prefs.getBool(KEY_MIGRATED, false);
     prefs.end();
-    if (alreadyMigrated || !LittleFS.exists(PATH_JSON)) return;
+    if (!alreadyMigrated && !esp_littlefs_mounted("spiffs")) return true;
+    if (alreadyMigrated || !LittleFS.exists(PATH_JSON)) { done = true; return true; }
 
     String json = readLegacy(PATH_JSON);
-    if (json.length() == 0) return;
+    if (json.length() == 0) return false;
     String xml = readLegacy(PATH_XML);
     String meta = readLegacy(PATH_META);
     String source = "legacy-littlefs";
     DynamicJsonDocument metaDoc(256);
     if (!deserializeJson(metaDoc, meta)) source = metaDoc["source"] | source;
-    if (save(json, xml, source)) {
+    if (writeProgram(json, xml.c_str(), xml.length(), source)) {
+      done = true;
       Serial.println("[ProgramStore] 已將舊 LittleFS 存檔搬移至 NVS");
     }
+    return done;
   }
 };
 
