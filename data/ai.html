@@ -624,7 +624,9 @@
       try {
         const resp = await fetch('/api/program', { method: 'DELETE' });
         const data = await resp.json();
-        if (data.ok) { setStoreStatus('✓ 已刪除 ESP32 存檔', 'ok'); log('已刪除 ESP32 存檔'); }
+        if (!resp.ok || !data.ok) throw Error(data.error || data.err || '主板未確認清除');
+        setStoreStatus('✓ 已刪除 ESP32 存檔', 'ok');
+        log('已刪除 ESP32 存檔');
       } catch (e) {
         setStoreStatus('✗ 刪除失敗: ' + e.message, 'error');
       }

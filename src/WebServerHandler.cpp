@@ -419,7 +419,10 @@ void WebServerHandler::handleProgramDelete(AsyncWebServerRequest *request) {
   Student::MutationGuard competitionGuard;
   if (!competitionGuard.allowed()) {request->send(409,"application/json","{\"ok\":false,\"err\":\"competition_locked\"}");return;}
 
-  ProgramStore::clear();
+  if (!ProgramStore::clear()) {
+    request->send(500, "application/json", R"({"ok":false,"error":"program_clear_failed"})");
+    return;
+  }
   Serial.println("[ProgramStore] 已清除存檔");
   request->send(200, "application/json", "{\"ok\":true}");
 }

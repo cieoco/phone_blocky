@@ -7,6 +7,7 @@
 #include <Preferences.h>
 #include <esp_partition.h>
 #include <nvs_flash.h>
+#include <nvs.h>
 #include <vector>
 
 // 單一 PROG 程式的持久化儲存。
@@ -39,7 +40,7 @@ public:
 
     bool ok = putBlob(prefs, KEY_JSON, json.c_str(), json.length());
     if (ok && xmlLen > 0) ok = putBlob(prefs, KEY_XML, xml, xmlLen);
-    if (ok && xmlLen == 0 && prefs.isKey(KEY_XML)) prefs.remove(KEY_XML);
+    if (ok && xmlLen == 0 && prefs.isKey(KEY_XML)) ok = prefs.remove(KEY_XML);
 
     DynamicJsonDocument meta(256);
     meta["source"] = source.length() > 0 ? source : "unknown";
@@ -78,16 +79,38 @@ public:
     return value;
   }
 
-  static void clear() {
-    migrateLegacyIfNeeded();
-    Preferences prefs;
-    if (!openPrefs(prefs, false)) return;
-    prefs.remove(KEY_JSON);
-    prefs.remove(KEY_XML);
-    prefs.remove(KEY_META);
-    // A deleted migrated program must not reappear from the old filesystem.
-    prefs.putBool(KEY_MIGRATED, true);
-    prefs.end();
+  static bool clear() {
+    const bool dedicated = partitionReady();
+    if (!dedicated && esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
+        ESP_PARTITION_SUBTYPE_DATA_NVS, PARTITION)) return false;
+
+    nvs_handle_t handle;
+    if (nvs_open_from_partition(dedicated ? PARTITION : "nvs", NAMESPACE, NVS_READWRITE,
+                                &handle) != ESP_OK) return false;
+    // Commit both migration markers before removing JSON, so even a reset
+    // during deletion cannot restore a program from either legacy store.
+    bool ok = nvs_set_u8(handle, KEY_MIGRATED, 1) == ESP_OK &&
+              (!dedicated || nvs_set_u8(handle, KEY_NVS_MOVED, 1) == ESP_OK) &&
+              nvs_commit(handle) == ESP_OK;
+    const char *keys[] = {KEY_XML, KEY_META, KEY_JSON};
+    for (const char *key : keys) {
+      if (!ok) break;
+      esp_err_t result = nvs_erase_key(handle, key);
+      ok = result == ESP_OK || result == ESP_ERR_NVS_NOT_FOUND;
+    }
+    ok = ok && nvs_commit(handle) == ESP_OK;
+    nvs_close(handle);
+    if (!ok || nvs_open_from_partition(dedicated ? PARTITION : "nvs", NAMESPACE,
+                                       NVS_READONLY, &handle) != ESP_OK) return false;
+    size_t length = 0;
+    uint8_t marker = 0;
+    ok = nvs_get_blob(handle, KEY_JSON, nullptr, &length) == ESP_ERR_NVS_NOT_FOUND &&
+         nvs_get_blob(handle, KEY_XML, nullptr, &length) == ESP_ERR_NVS_NOT_FOUND &&
+         nvs_get_str(handle, KEY_META, nullptr, &length) == ESP_ERR_NVS_NOT_FOUND &&
+         nvs_get_u8(handle, KEY_MIGRATED, &marker) == ESP_OK && marker == 1 &&
+         (!dedicated || (nvs_get_u8(handle, KEY_NVS_MOVED, &marker) == ESP_OK && marker == 1));
+    nvs_close(handle);
+    return ok;
   }
 
   // 對外功能表的版本計數器（Blockly 模組功能契約 §4.5）。
