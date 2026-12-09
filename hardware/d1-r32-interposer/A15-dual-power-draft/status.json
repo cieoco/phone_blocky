@@ -1,0 +1,113 @@
+{
+  "status": "ENGINEERING REVIEW DRAFT",
+  "revision": "2026-11-06 explicit TRIG2 ECHO33 silk only",
+  "power_map": {
+    "U1.1": "/12V_IN",
+    "U2.1": "/12V_IN",
+    "U1.3": "/5V_BUCK",
+    "U2.3": "/3V3_BUCK",
+    "J302.1": "/5V_BUCK",
+    "J302.2": "/5V_LOGIC",
+    "J303.1": "/3V3_BUCK",
+    "J303.2": "/3V3_EXT",
+    "J303.3": "/3V3",
+    "J201.4": "/3V3",
+    "J201.5": "/5V_LOGIC",
+    "J201.8": "/12V_IN",
+    "J104.1": "/GND",
+    "J104.2": "/GPIO4",
+    "J104.3": "/GND",
+    "J104.4": "/3V3_EXT",
+    "J104.5": "/GPIO15",
+    "J104.6": "/GND",
+    "J104.7": "/3V3_EXT",
+    "J104.8": "/GPIO32",
+    "J103.1": "/GND",
+    "J103.2": "/3V3_EXT",
+    "J103.3": "/GPIO2",
+    "J103.4": "/GPIO33",
+    "J103.5": "/GND",
+    "J103.6": "/3V3_EXT",
+    "J103.7": "/GPIO26",
+    "J103.8": "/GND",
+    "J103.9": "/3V3_EXT",
+    "J103.10": "/GPIO21",
+    "J103.11": "/GPIO22"
+  },
+  "electrical_checks": {
+    "pcb_drc_violations": 0,
+    "pcb_unconnected_pads": 0,
+    "schematic_parity_issues": 0,
+    "schematic_erc_errors": 0,
+    "schematic_erc_warnings": 17,
+    "pad_net_parity": "75 ref/pin/net entries match"
+  },
+  "frame_solder_audit": "0 overlaps; 0.646 mm minimum modeled clearance",
+  "module_footprint": "provisional reference geometry; not measured",
+  "fabrication_release": false,
+  "track_widths_mm": {
+    "/GPIO2": [
+      0.5
+    ],
+    "/GPIO4": [
+      0.5
+    ],
+    "/GPIO35": [
+      0.5
+    ],
+    "/GPIO34": [
+      0.5
+    ],
+    "/GPIO36": [
+      0.5
+    ],
+    "/GPIO39": [
+      0.5
+    ],
+    "/GPIO22": [
+      0.5
+    ],
+    "/GPIO21": [
+      0.5
+    ],
+    "/GND": [
+      0.8
+    ],
+    "/12V_IN": [
+      1.5
+    ],
+    "/3V3_BUCK": [
+      0.8
+    ],
+    "/3V3_EXT": [
+      0.8
+    ],
+    "/GPIO15": [
+      0.5
+    ],
+    "/GPIO32": [
+      0.5
+    ],
+    "/GPIO33": [
+      0.5
+    ],
+    "/GPIO26": [
+      0.5
+    ],
+    "/5V_BUCK": [
+      1.5
+    ],
+    "/3V3": [
+      0.8
+    ],
+    "/5V_LOGIC": [
+      1.5
+    ]
+  },
+  "outputs": [
+    "A15-TRIG-ECHO-20261106.png",
+    "fabrication-20261106/A15-TRIG-ECHO-Gerber-20261106.zip"
+  ],
+  "assembly_requirement": "J201 pins 1-7 bottom long pins; pin 8 TOP ONLY, short tail insulated",
+  "header_orientation": "Horizontal rows; right bank PWM / ULTRA / I2C"
+}

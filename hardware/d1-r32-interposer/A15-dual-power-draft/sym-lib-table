@@ -1,0 +1,1 @@
+(sym_lib_table (lib (name "Interposer") (type "KiCad") (uri "${KIPRJMOD}/Interposer.kicad_sym") (options "") (descr "Mandatory insulated wire links")))

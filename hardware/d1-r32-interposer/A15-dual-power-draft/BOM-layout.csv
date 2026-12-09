@@ -1,0 +1,8 @@
+﻿Reference,Quantity,Description,Notes
+"U1,U2",2,MP1584EN direct-mount module,5V / 3.3V; provisional mounting holes
+J302,1,1x02 2.54mm header,5V disconnect link
+J303,1,1x03 2.54mm header,3V3 source selector
+J104,1,"2/3/3 row assembly, 2.54mm pitch","8 pads, BUTTON/DIGITAL/ANALOG"
+J103,1,"3/4/4 row assembly, 2.54mm pitch","11 pads, PWM/ULTRA/I2C"
+SHUNT,2,2.54mm shunt cap,J302 fitted; J303 default 1-2
+J201,1,1x08 top socket; bottom pins 1-7 only,Pin 8 top-only VIN; no bottom long pin; insulate tail. J301 removed.

@@ -1,0 +1,182 @@
+(footprint "Stack_Power_1x08"
+	(version 20260206)
+	(generator "pcbnew")
+	(layer "F.Cu")
+	(property "Reference" "J201"
+		(at 0 0 0)
+		(layer "F.SilkS")
+		(hide yes)
+		(uuid "3dc0ae94-6831-4fcf-89fc-cd13dd59b46f")
+		(effects
+			(font
+				(size 1.27 1.27))))
+	(property "Value" "STACK_1x08_FEMALE_TOP_MALE_BOTTOM"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "0c73df03-c1fe-4a10-a208-bb90f1e05e45")
+		(effects
+			(font
+				(size 1.27 1.27))))
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "d003a207-3254-4458-beea-d073f3bad382")
+		(effects
+			(font
+				(size 1.27 1.27))))
+	(property "Description" "Generic connector, single row, 01x08, script generated (kicad-library-utils/schlib/autogen/connector/)"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "77e0eadd-e85f-40a9-9e89-48b3795e1c8d")
+		(effects
+			(font
+				(size 1.27 1.27))))
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_line
+		(start -9.39 -1.770001)
+		(end 11.93 -1.770001)
+		(stroke
+			(width 0.05)
+			(type default))
+		(layer "F.CrtYd")
+		(uuid "c4c43a85-c8a4-4e92-b0cb-2a9f8f816786"))
+	(fp_line
+		(start -9.39 1.77)
+		(end -9.39 -1.770001)
+		(stroke
+			(width 0.05)
+			(type default))
+		(layer "F.CrtYd")
+		(uuid "a2c950f8-b692-4b11-983a-17c300a86fe7"))
+	(fp_line
+		(start 11.93 -1.770001)
+		(end 11.93 1.77)
+		(stroke
+			(width 0.05)
+			(type default))
+		(layer "F.CrtYd")
+		(uuid "3b5b785d-1573-48cc-824b-02fe80b7ab6c"))
+	(fp_line
+		(start 11.93 1.77)
+		(end -9.39 1.77)
+		(stroke
+			(width 0.05)
+			(type default))
+		(layer "F.CrtYd")
+		(uuid "90c54d8f-1019-4a51-8c55-139b3312f0be"))
+	(fp_line
+		(start -8.89 -1.270001)
+		(end 11.43 -1.270001)
+		(stroke
+			(width 0.1)
+			(type default))
+		(layer "B.Fab")
+		(uuid "e6062fda-899f-4298-8309-a80663382d9b"))
+	(fp_line
+		(start -8.89 1.27)
+		(end -8.89 -1.270001)
+		(stroke
+			(width 0.1)
+			(type default))
+		(layer "B.Fab")
+		(uuid "a1dee680-c3bf-4c72-9aa7-9e6e5e3340bb"))
+	(fp_line
+		(start 11.43 -1.270001)
+		(end 11.43 1.27)
+		(stroke
+			(width 0.1)
+			(type default))
+		(layer "B.Fab")
+		(uuid "bcbec2ed-8b43-4a76-a895-71b13b95be6f"))
+	(fp_line
+		(start 11.43 1.27)
+		(end -8.89 1.27)
+		(stroke
+			(width 0.1)
+			(type default))
+		(layer "B.Fab")
+		(uuid "600f527a-7582-4284-b7d0-e21434025499"))
+	(fp_line
+		(start -8.89 -1.270001)
+		(end 11.43 -1.270001)
+		(stroke
+			(width 0.1)
+			(type default))
+		(layer "F.Fab")
+		(uuid "8af40dd6-bc06-4ec3-8291-e7c8e9a917e2"))
+	(fp_line
+		(start -8.89 1.27)
+		(end -8.89 -1.270001)
+		(stroke
+			(width 0.1)
+			(type default))
+		(layer "F.Fab")
+		(uuid "5fa986fa-32c0-4fed-9e01-aa8cc9e5b008"))
+	(fp_line
+		(start 11.43 -1.270001)
+		(end 11.43 1.27)
+		(stroke
+			(width 0.1)
+			(type default))
+		(layer "F.Fab")
+		(uuid "ffc84b3f-9de2-4a95-9212-c7c0b416bfe3"))
+	(fp_line
+		(start 11.43 1.27)
+		(end -8.89 1.27)
+		(stroke
+			(width 0.1)
+			(type default))
+		(layer "F.Fab")
+		(uuid "a103edb6-43a4-4efd-ae37-cf1fa1b6b1ca"))
+	(pad "1" thru_hole circle
+		(at -7.62 0)
+		(size 1.8 1.8)
+		(drill 1)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no))
+	(pad "2" thru_hole circle
+		(at -5.08 0)
+		(size 1.8 1.8)
+		(drill 1)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no))
+	(pad "3" thru_hole circle
+		(at -2.54 0)
+		(size 1.8 1.8)
+		(drill 1)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no))
+	(pad "4" thru_hole circle
+		(at 0 0)
+		(size 1.8 1.8)
+		(drill 1)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no))
+	(pad "5" thru_hole circle
+		(at 2.54 0)
+		(size 1.8 1.8)
+		(drill 1)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no))
+	(pad "6" thru_hole circle
+		(at 5.08 0)
+		(size 1.8 1.8)
+		(drill 1)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no))
+	(pad "7" thru_hole circle
+		(at 7.62 0)
+		(size 1.8 1.8)
+		(drill 1)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no))
+	(embedded_fonts no)
+	(pad "8" thru_hole circle
+		(at 10.16 0)
+		(size 1.8 1.8)
+		(drill 1)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)))

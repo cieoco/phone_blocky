@@ -1,0 +1,3 @@
+*.kicad_pcb -text whitespace=trailing-space,cr-at-eol
+*.kicad_pro -text whitespace=trailing-space,cr-at-eol
+*.kicad_sch -text whitespace=trailing-space,cr-at-eol

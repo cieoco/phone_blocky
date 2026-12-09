@@ -1,0 +1,1 @@
+(fp_lib_table (lib (name "Interposer")(type "KiCad")(uri "${KIPRJMOD}/Interposer.pretty")(options "")(descr "Project connector footprints; sizes require selected-part verification")))

@@ -1,0 +1,54 @@
+(footprint "Support_H1"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(property "Reference" "H1"
+		(at 0 0 0)
+		(layer "F.SilkS")
+		(hide yes)
+		(uuid "5921bc8a-f6fe-47a4-8341-ad5a4521fcf9")
+		(effects
+			(font
+				(size 1.27 1.27))))
+	(property "Value" "M3_SUPPORT"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "af20e439-8cf7-4305-8582-d9b460ac6b29")
+		(effects
+			(font
+				(size 1.27 1.27))))
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "5a6ef0d1-0e42-48ad-b532-5ba6cfb6f3f0")
+		(effects
+			(font
+				(size 1.27 1.27))))
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "5d72f753-ac09-4571-bed5-69597b2a0357")
+		(effects
+			(font
+				(size 1.27 1.27))))
+	(duplicate_pad_numbers_are_jumpers no)
+	(pad "" np_thru_hole circle
+		(at 0 0)
+		(size 3.2 3.2)
+		(drill 3.2)
+		(layers "*.Cu")
+		(uuid "2a77d198-98a3-4434-90e4-6f13aae396a8"))
+	(embedded_fonts no)
+	(fp_circle
+		(center 0 0)
+		(end 4.1 0)
+		(stroke
+			(width .05)
+			(type default))
+		(fill none)
+		(layer "F.CrtYd")
+		(uuid "828f4c7e-afaa-40ab-bf4e-4f5c86ba75f6")))
