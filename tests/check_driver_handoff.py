@@ -18,6 +18,7 @@ def method(source, signature):
 service = processor[processor.index("    const auto request = pendingSysId.exchange"):processor.index("#endif", processor.index("    const auto request = pendingSysId.exchange"))]
 code = r'''
 #include "AccessoryOwner.h"
+#include "BlocklyFunctions.h"
 #include <algorithm>
 #include <cassert>
 #define I2C_SLAVE_MODE 1
@@ -46,13 +47,8 @@ struct Processor {
 };
 enum {CMD_FUNC_SET,CMD_BENCH_PWM,CMD_BENCH_SERVO,CMD_SET_MODE,CMD_SET_SPEED,
  CMD_SET_POSITION,CMD_MOTOR_HOME,CMD_STOP_ALL,CMD_MOTOR_STOP};
-struct BlocklyFunctions {
-  static constexpr int kMaxFunctions=16;
-  int values[16]{};
-  void setValue(int i,int v){ values[i]=v; }
-};
 struct Bridge {
-  struct PendingCmd {uint8_t cmd,motor,mode;float value;unsigned received=100;uint16_t sequence=0;};
+  struct PendingCmd {uint8_t cmd,motor,mode;float value;unsigned received=100;uint16_t sequence=0;uint8_t functionId=0,functionType=BlocklyFunctions::kTypeAnalog;};
   Processor proc_;
   BlocklyFunctions funcs_;
   int ignoredWhileLocal_=0;
@@ -61,22 +57,28 @@ struct Bridge {
 };
 int main(){
   Bridge b; auto &p=b.proc_; auto &owner=accessoryOwner();
+  for (unsigned i=0; i<BlocklyFunctions::kMaxFunctions; ++i)
+    assert(b.funcs_.declare(i, BlocklyFunctions::kTypeAnalog));
   assert(p.requestSysId(3,60,true)); p.tick(); assert(p.sysIdActive && p.motor==60);
   owner.noteHostTraffic(100); owner.hostRequest(true); b.serviceAccessoryOwner();
   assert(owner.hostOwns() && !p.sysIdActive && p.motor==0 && !p.requestSysId(3,90,true));
   b.apply({CMD_FUNC_SET,0,1,55}); b.apply({CMD_FUNC_SET,4,0,89});
   b.apply({CMD_FUNC_SET,1,0,31,100,12});
-  assert(b.funcs_.values[1]==31 && b.lastReceipt_==((12u<<16)|1));
+  assert(b.funcs_.valueAt(1)==31 && b.lastReceipt_==((12u<<16)|1));
+  b.apply({CMD_FUNC_SET,1,0,60,100,17,9,BlocklyFunctions::kTypeAnalog});
+  assert(b.funcs_.valueAt(1)==31 && b.lastReceipt_==((17u<<16)|3));
+  b.apply({CMD_FUNC_SET,1,0,60,100,18,0,0});
+  assert(b.funcs_.valueAt(1)==31 && b.lastReceipt_==((18u<<16)|3));
   p.program=0;
   b.apply({CMD_FUNC_SET,1,0,60,100,13});
-  assert(b.funcs_.values[1]==31 && b.lastReceipt_==((13u<<16)|3));
+  assert(b.funcs_.valueAt(1)==31 && b.lastReceipt_==((13u<<16)|3));
   p.program=1;
   owner.hostRequest(false); b.serviceAccessoryOwner();
   b.apply({CMD_FUNC_SET,1,0,60,100,14});
-  assert(b.funcs_.values[1]==31 && b.lastReceipt_==((14u<<16)|2));
-  assert(!owner.hostOwns() && b.funcs_.values[0]==0 && b.funcs_.values[4]==89);
-  b.funcs_.setValue(0,43); b.apply({CMD_FUNC_SET,0,1,0}); assert(!b.funcs_.values[0]);
-  b.apply({CMD_FUNC_SET,4,0,0}); assert(b.funcs_.values[4]==89);
+  assert(b.funcs_.valueAt(1)==31 && b.lastReceipt_==((14u<<16)|2));
+  assert(!owner.hostOwns() && b.funcs_.valueAt(0)==0 && b.funcs_.valueAt(4)==89);
+  b.funcs_.setValue(0,43); b.apply({CMD_FUNC_SET,0,1,0}); assert(!b.funcs_.valueAt(0));
+  b.apply({CMD_FUNC_SET,4,0,0}); assert(b.funcs_.valueAt(4)==89);
   p.motor=70; b.apply({CMD_BENCH_PWM,2,0,0}); assert(!p.motor);
   assert(p.requestSysId(4,100,true)); b.apply({CMD_FUNC_SET,15,0,1});
   assert(owner.hostOwns()); p.tick(); assert(!p.sysIdActive);
@@ -86,16 +88,17 @@ int main(){
   owner.hostRequest(true); b.serviceAccessoryOwner();
   b.apply({CMD_FUNC_SET,2,0,0}); b.apply({CMD_FUNC_SET,3,0,-90});
   b.apply({CMD_FUNC_SET,6,1,5900});
-  assert(b.funcs_.values[6]==5900);
+  assert(b.funcs_.valueAt(6)==5900);
   p.motor=25; clockMs=6000; b.serviceAccessoryOwner();
-  assert(!owner.hostOwns() && p.motor==0 && b.funcs_.values[6]==0);
-  assert(b.funcs_.values[2]==0 && b.funcs_.values[3]==-90);
+  assert(!owner.hostOwns() && p.motor==0 && b.funcs_.valueAt(6)==0);
+  assert(b.funcs_.valueAt(2)==0 && b.funcs_.valueAt(3)==-90);
 }
 '''
 with tempfile.TemporaryDirectory() as tmp:
+    (Path(tmp) / "Arduino.h").write_text("#pragma once\n#include <cstdint>\n")
     src = Path(tmp) / "handoff.cpp"
     exe = Path(tmp) / "handoff"
     src.write_text(code, encoding="utf8")
-    subprocess.run(["g++", "-std=c++17", "-fsanitize=undefined", "-I"+str(root/"src"), str(src), "-o", str(exe)], check=True)
+    subprocess.run(["g++", "-std=c++17", "-fsanitize=undefined", "-I"+tmp, "-I"+str(root/"src"), str(src), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 print("PASS: real accessory dispatch, active and queued SysId, servo hold and first autonomous output")
