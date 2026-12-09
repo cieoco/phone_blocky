@@ -50,26 +50,36 @@ run(`var tcsDisplay = new OledNode(block('oled_value',{ADDRESS:'60',ROW:'0'},
   {VALUE:block('tcs34725_read',{CHANNEL:'r'})}));`);
 assert.equal(value('inspectI2cProgram(buildProgJson([new arduino_setupNode([tcsDisplay])])).tcs'),true);
 assert.equal(value('inspectI2cProgram(buildProgJson([new arduino_setupNode([tcsDisplay])])).oled'),true);
-for (const conflict of [
+const readColor = "raw({command:'message_print',content:{command:'tcs34725_read',channel:'r'}})";
+for (const command of [
   '{command:"blockly_func_set",idx:0,value:1}',
-  '{command:"if",condition:{command:"blockly_func_get",idx:0},then:[]}',
-  '{command:"digitalWrite",pin:"21",value:1}'
+  '{command:"arduinoUltrasonic",trigPin:"2",echoPin:"33"}',
+  '{command:"amb82_vision",field:"found"}'
 ]) {
-  assert.throws(()=>run(`buildProgJson([new arduino_setupNode([
-    raw({command:'message_print',content:{command:'tcs34725_read',channel:'r'}}),raw(${conflict})])])`), /只能擇一/);
+  run(`buildProgJson([new arduino_setupNode([${readColor},raw(${command})])])`);
+}
+for (const command of [
+  '{command:"analogRead",pin:"32"}', '{command:"analogWrite",pin:26,value:20}',
+  '{command:"arduinoUltrasonic",trigPin:2,echoPin:32}', '{command:"digitalWrite",pin:"26"}'
+]) {
+  assert.throws(()=>run(`buildProgJson([new arduino_setupNode([${readColor}]),new ProcedureDefNode('p',[],[raw(${command})])])`),/GPIO32.*GPIO26/);
 }
 run(`warningBlocks[0].type='tcs34725_read'; boardTcsSupport=false; updateI2cWarnings();`);
 assert.match(run('warningBlocks[0].warning'),/更新韌體/);
 run(`boardTcsSupport=true; boardOledSupport=false; boardI2cRole='idle'; updateI2cWarnings();`);
 assert.equal(run('warningBlocks[0].warning'),null);
-run('warningBlocks[1].enabled=true; updateI2cWarnings();');
-assert.match(run('warningBlocks[0].warning'),/只能擇一/);
+run("warningBlocks[1].enabled=true; boardI2cRole='upstream'; updateI2cWarnings();");
+assert.equal(run('warningBlocks[0].warning'),null);
+run("warningBlocks[1].type='arduino_analog_write'; warningBlocks[1].getFieldValue=k=>k==='PIN'?'26':null; updateI2cWarnings();");
+for (const i of [0,1]) assert.match(run(`warningBlocks[${i}].warning`),/GPIO32.*GPIO26/);
+run("warningBlocks[1].enabled=false; updateI2cWarnings();");
+assert.equal(run('warningBlocks[0].warning'),null);
 console.log('OLED/TCS translation, validation, nested role conflicts and live warnings: PASS');
 
 for (const kind of ['lux','cct','color']) {
  assert.deepEqual(value(`getTranslator('tcs34725_${kind}')(block('tcs34725_${kind}',{})).toJson()`),{command:'tcs34725_'+kind});
  assert.equal(run(`inspectI2cProgram({command:'tcs34725_${kind}'}).tcsExtended`),true);
- assert.throws(()=>run(`buildProgJson([new arduino_setupNode([raw({command:'tcs34725_${kind}'}),raw({command:'digitalWrite',pin:21,value:1})])])`),/只能擇一/);
+ assert.throws(()=>run(`buildProgJson([new arduino_setupNode([raw({command:'tcs34725_${kind}'}),raw({command:'digitalWrite',pin:32,value:1})])])`),/GPIO32/);
 }
 for (const [kind,field,key,valid,invalid] of [['gain','GAIN','gain',60,2],['time','CYCLES','cycles',256,20],['is_color','COLOR','color',4,5]]) {
  assert.deepEqual(value(`getTranslator('tcs34725_${kind}')(block('tcs34725_${kind}',{${field}:'${valid}'})).toJson()`),{command:'tcs34725_'+kind,[key]:valid});

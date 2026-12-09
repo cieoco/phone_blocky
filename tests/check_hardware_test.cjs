@@ -152,6 +152,13 @@ function load({connected = true} = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// The firmware sends errors as {ok:false,err}, including reserved color sensor pins.
+{
+    const {dom, recv} = load();
+    recv({ok:false, err:'tcs_pin_conflict'});
+    assert.match(dom.get('runLog').textContent, /顏色感測器.*GPIO32／26/);
+}
+
 // 1. After load every section must still be clickable.
 //    (The old page set pointer-events:none on all nine, which also killed the
 //    per-section start buttons and the ✅/❌ confirmation buttons.)

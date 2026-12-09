@@ -85,6 +85,8 @@
       ]
     },
     "tcs34725": {
+      "sda": 32,
+      "scl": 26,
       "address": 41,
       "integration_ms": 24,
       "integration_options_ms": [2.4,24,50.4,100.8,153.6,614.4],

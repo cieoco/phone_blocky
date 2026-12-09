@@ -2,7 +2,7 @@
  <block type="arduino_setup" x="20" y="20">
    <statement name="SETUP_BODY">
    <block type="oled_clear">
-     <comment pinned="false" h="156" w="260">兩個模組共用 SDA21/SCL22、3.3V 與 GND，不接上層主控。免初始化；剛開始或讀取失敗為 -1。原始讀值不是 0–255 RGB，也不直接代表顏色名稱。</comment>
+     <comment pinned="false" h="172" w="260">顏色 SDA32/SCL26、OLED SDA21/SCL22，兩者使用 3.3V 與共地，不接上層主控。免初始化；剛開始或讀取失敗為 -1。原始讀值不是 0–255 RGB，也不直接代表顏色名稱。</comment>
      <field name="ADDRESS">60</field>
    </block>
    </statement>

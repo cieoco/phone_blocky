@@ -10,8 +10,9 @@ public:
   uint8_t registers[256] = {};
   std::vector<uint8_t> tx, rx;
   unsigned cursor = 0;
+  int expectedSda = 21, expectedScl = 22;
   bool begin(int sda, int scl, uint32_t hz) {
-    if (sda != 21 || scl != 22 || hz != 100000) return false;
+    if (sda != expectedSda || scl != expectedScl || hz != 100000) return false;
     ++begins; return startOk;
   }
   void setTimeOut(int) {}

@@ -933,6 +933,51 @@ public:
 
 #if I2C_SLAVE_MODE
   // Only the USB serial task calls this handler. Ignore other serial commands.
+  bool usbModuleAddress(const String &line) {
+    if (line.indexOf("blockly_i2c_address_") < 0) return false;
+    DynamicJsonDocument request(512);
+    if (deserializeJson(request, line)) return false;
+    const char *cmd = request["cmd"] | "";
+    const bool save = !strcmp(cmd, "blockly_i2c_address_save");
+    if (!save && strcmp(cmd, "blockly_i2c_address_status")) return false;
+
+    static const uint32_t bootId = esp_random();
+    char device[17];
+    snprintf(device, sizeof(device), "%012llX", (unsigned long long)ESP.getEfuseMac());
+    DynamicJsonDocument reply(512);
+    reply["type"] = "blockly_i2c_address";
+    reply["board"] = "phone_blocky";
+    reply["protocol"] = 1;
+    reply["id"] = request["id"];
+    reply["device"] = device;
+    reply["boot_id"] = bootId;
+    const char *error = nullptr;
+    if (save) {
+      const int address = request["address"] | -1;
+      if (strcmp(request["device"] | "", device) || strcmp(request["board"] | "", "phone_blocky"))
+        error = "wrong_board";
+      else if (strcmp(request["adminPassword"] | "", CONFIG_ADMIN_PASSWORD)) error = "bad_admin";
+      else if ((error = cmdProcessor.networkSettingsError()) == nullptr) {
+        if (cmdProcessor.accessoryProgramState()) error = "program_active";
+        else if (!request["address"].is<int>() || !moduleAddress::valid(address)) error = "invalid_address";
+        else if (!moduleAddress::save(address)) error = "storage_failed";
+      }
+    }
+    reply["ok"] = !error;
+    if (error) reply["error"] = error;
+    else {
+      reply["active"] = moduleAddress::active();
+      reply["stored"] = moduleAddress::stored();
+      if (save) reply["saved"] = true;
+    }
+    sendJsonResponse(reply, Comm::CH_SERIAL);
+    if (save && !error) {
+      Serial.flush();
+      scheduleRestart(100);
+    }
+    return true;
+  }
+
   bool usbWifiSetup(const String &line) {
     if (line.indexOf("wifi_setup_") < 0) return false;
     DynamicJsonDocument request(1024);

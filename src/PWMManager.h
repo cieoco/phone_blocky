@@ -68,6 +68,19 @@ public:
     ledcWrite(ch, value);
   }
 
+  void releasePin(int pin) {
+    for (int ch = 0; ch < MAX_CHANNELS; ++ch) {
+      if (pinChannel[ch] != pin) continue;
+      if (channelInitialized[ch]) {
+        ledcWrite(ch, 0);
+        ledcDetachPin(pin);
+      }
+      pinChannel[ch] = -1;
+      channelInitialized[ch] = false;
+    }
+    pinMode(pin, INPUT);
+  }
+
   void disableOutputs() {
     for (int ch = 0; ch < MAX_CHANNELS; ++ch) {
       if (!channelInitialized[ch]) continue;

@@ -5,6 +5,7 @@
 #include <freertos/semphr.h>
 #include <vector>
 #include <memory>
+#include <mutex>
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include "AccessoryOwner.h"
@@ -167,7 +168,11 @@ private:
 
   PeripheralI2cBus peripheralBus;
   OledDisplay oledDisplay{peripheralBus};
-  Tcs34725Sensor colorSensor{peripheralBus};
+  PeripheralI2cBus colorBus{Wire1, TCS34725_SDA_PIN, TCS34725_SCL_PIN};
+  Tcs34725Sensor colorSensor{colorBus};
+  std::mutex hardwarePinsMutex;
+  bool colorPinsInUse = false;
+  bool pendingColor = false;
   bool colorErrorReported = false;
   bool downstreamMode = false;
   bool pendingDownstreamMode = false;
@@ -1162,8 +1167,11 @@ private:
     resp["amb82_mode_switch"] = true;
 #endif
     resp["tcs34725"] = true;
+    resp["tcs34725_sda"] = TCS34725_SDA_PIN;
+    resp["tcs34725_scl"] = TCS34725_SCL_PIN;
     resp["tcs34725_extended"] = true;
     resp["tcs34725_rgb"] = true;
+    resp["upstream_i2c"] = i2cOwnershipHook != nullptr;
     resp["i2c_role"] = downstreamMode ? "downstream" : (i2cOwnershipHook ? "upstream" : "idle");
     resp["schema"] = "phone_blocky/v1";
     JsonArray motors = resp.createNestedArray("motors");
@@ -1645,6 +1653,7 @@ public:
       pendingProcedures.clear();
       pendingDeclarations.clear();
       pendingDeclarationsValid = false;
+      pendingColor = false;
       pendingDownstreamMode = downstreamMode; // STOP preserves bus ownership; no surprise reconnection
       pendingProgram = true;
     }
@@ -1732,6 +1741,7 @@ public:
     incomingProcedures.swap(pendingProcedures);
     incomingDecls.swap(pendingDeclarations);
     haveDecls = pendingDeclarationsValid;
+    const bool incomingColor = pendingColor;
     incomingDownstream = pendingDownstreamMode;
     pendingDeclarationsValid = false;
     pendingProgram = false;
@@ -1752,14 +1762,27 @@ public:
       stopAllRuntime();
       if (downstreamMode) {
         oledDisplay.end();
-        colorSensor.reset();
         peripheralBus.end();
       }
       if (i2cOwnershipHook) i2cOwnershipHook(incomingDownstream);
       downstreamMode = incomingDownstream;
       sendCapabilities();
     }
-    if (!incomingSetup.empty() || !incomingLoop.empty()) colorSensor.defaults();
+    {
+      // A hardware test on the other core must finish before Wire1 takes its pins.
+      std::lock_guard<std::mutex> lock(hardwarePinsMutex);
+      if (incomingColor) {
+        if (!colorPinsInUse) {
+          pwmMgr.releasePin(TCS34725_SDA_PIN);
+          pwmMgr.releasePin(TCS34725_SCL_PIN);
+        }
+        colorSensor.defaults();
+      } else if (colorPinsInUse) {
+        colorSensor.reset();
+        colorBus.end();
+      }
+      colorPinsInUse = incomingColor;
+    }
     oledErrorReported = false;
     colorErrorReported = false;
 
@@ -2014,19 +2037,22 @@ public:
 
   void handleHardwareTest(const JsonDocument &doc)
   {
-    if (downstreamMode) {
-      for (const char *key : {"gpio", "pin", "trig", "echo"}) {
-        if (!doc[key].isNull()) {
-          int pin = parseIntOrString(doc[key], -1);
-          if (pin == I2C_SLAVE_SDA_PIN || pin == I2C_SLAVE_SCL_PIN) {
-            sendError("i2c_role_conflict");
-            return;
-          }
-        }
-      }
-    }
+    std::lock_guard<std::mutex> lock(hardwarePinsMutex);
     const char *type = doc["type"] | "";
     const char *test = doc["test"] | "";
+    for (const char *key : {"gpio", "pin", "trig", "echo"}) {
+      const bool defaultAnalog = strcmp(key, "gpio") == 0 &&
+          (strcmp(test, "analogReading") == 0 || strcmp(type, "analogReading") == 0);
+      int pin = doc[key] | (defaultAnalog ? USER_ANALOG_INPUT_PIN : -1);
+      if (colorPinsInUse && (pin == TCS34725_SDA_PIN || pin == TCS34725_SCL_PIN)) {
+        sendError("tcs_pin_conflict");
+        return;
+      }
+      if ((downstreamMode || i2cOwnershipHook) && (pin == I2C_SLAVE_SDA_PIN || pin == I2C_SLAVE_SCL_PIN)) {
+        sendError("i2c_role_conflict");
+        return;
+      }
+    }
 
     if (strcmp(test, "motorControl") == 0 || strcmp(type, "motorControl") == 0)
     {
@@ -2602,7 +2628,8 @@ public:
     std::vector<BlocklyCommand> newLoop;
     std::vector<BlocklyProcedure> newProcedures;
     std::vector<BlocklyFunctions::Declaration> newDecls;
-    if (!parseProgramDoc(doc, newSetup, newLoop, newProcedures, &newDecls)) {
+    ProgramPins pins;
+    if (!parseProgramDoc(doc, newSetup, newLoop, newProcedures, &newDecls, &pins)) {
       sendError(lastParseError ? lastParseError : "unsupported_or_invalid_program_command");
       return;
     }
@@ -2632,7 +2659,8 @@ public:
     // An intentionally run empty workspace includes functions:[] and restores default.
     const bool stopOnly = !doc.containsKey("functions") &&
         doc["setup"].size() == 0 && doc["loop"].size() == 0 && doc["procedures"].size() == 0;
-    pendingDownstreamMode = stopOnly ? downstreamMode : programUsesDownstreamI2c(doc.as<JsonVariantConst>());
+    pendingDownstreamMode = stopOnly ? downstreamMode : pins.oled;
+    pendingColor = pins.color;
     pendingProgram = true;
     if (progMutex) xSemaphoreGive(progMutex);
     Serial.println("[PROG] Parsing complete.");
@@ -2786,43 +2814,46 @@ public:
 
   // 解析整份 PROG（setup / loop / 選用的 procedures），不碰執行中的資料；存檔驗證也用它。
   // procedures: [{"name":"…","params":["變數ID",…],"body":[…]}]
-  static bool programUsesDownstreamI2c(JsonVariantConst v, bool visionOnly = false) {
-    if (v.is<JsonObjectConst>()) {
-      const char *c = v["command"] | "";
-      if (visionOnly ? (strcmp(c, "amb82_vision") == 0 || strcmp(c, "amb82_set_mode") == 0) :
-          (strncmp(c, "oled_", 5) == 0 || strncmp(c, "tcs34725_", 9) == 0)) return true;
-      for (JsonPairConst p : v.as<JsonObjectConst>())
-        if (programUsesDownstreamI2c(p.value(), visionOnly)) return true;
-    } else if (v.is<JsonArrayConst>()) {
-      for (JsonVariantConst x : v.as<JsonArrayConst>()) if (programUsesDownstreamI2c(x, visionOnly)) return true;
-    }
-    return false;
-  }
-  // Validate nested expressions, procedures and raw JSON, not only top-level blocks.
-  static bool downstreamResourceConflict(JsonVariantConst v, bool gpioOnly = false) {
-    if (v.is<JsonObjectConst>()) {
-      const char *c = v["command"] | "";
-      if (!gpioOnly && (strcmp(c, "amb82_vision") == 0 || strcmp(c, "amb82_set_mode") == 0 || strncmp(c, "blockly_func_", 13) == 0 ||
-          (v["functions"].is<JsonArrayConst>() && v["functions"].size()))) return true;
-      for (const char *key : {"pin", "trigPin", "echoPin"}) {
-        if (!v[key].isNull()) {
-          int pin = v[key].as<int>();
-          if (pin == I2C_SLAVE_SDA_PIN || pin == I2C_SLAVE_SCL_PIN) return true;
+  struct ProgramPins {
+    bool oled = false, color = false, upstream = false;
+    bool primaryGpio = false, colorGpio = false;
+
+    void inspect(JsonVariantConst value) {
+      if (value.is<JsonArrayConst>()) {
+        for (JsonVariantConst item : value.as<JsonArrayConst>()) inspect(item);
+      } else if (value.is<JsonObjectConst>()) {
+        const char *cmd = value["command"] | "";
+        oled |= strncmp(cmd, "oled_", 5) == 0;
+        color |= strncmp(cmd, "tcs34725_", 9) == 0;
+        upstream |= strncmp(cmd, "blockly_func_", 12) == 0 ||
+                    strcmp(cmd, "amb82_vision") == 0 || strcmp(cmd, "amb82_set_mode") == 0 ||
+                    value["functions"].size() > 0 || value["phaseKit"] == 1;
+        for (const char *key : {"pin", "trigPin", "echoPin"}) {
+          if (value[key].isNull()) continue;
+          int pin = parseIntOrString(value[key], -1);
+          primaryGpio |= pin == I2C_SLAVE_SDA_PIN || pin == I2C_SLAVE_SCL_PIN;
+          colorGpio |= pin == TCS34725_SDA_PIN || pin == TCS34725_SCL_PIN;
         }
+        for (JsonPairConst field : value.as<JsonObjectConst>()) inspect(field.value());
       }
-      for (JsonPairConst p : v.as<JsonObjectConst>())
-        if (downstreamResourceConflict(p.value(), gpioOnly)) return true;
-    } else if (v.is<JsonArrayConst>()) {
-      for (JsonVariantConst x : v.as<JsonArrayConst>()) if (downstreamResourceConflict(x, gpioOnly)) return true;
     }
-    return false;
-  }
+
+    const char *conflict(bool hasUpstreamBus = false) const {
+      if (color && colorGpio) return "tcs_pin_conflict";
+      if ((oled && upstream) || ((hasUpstreamBus || upstream || oled) && primaryGpio)) return "i2c_role_conflict";
+      return nullptr;
+    }
+  };
 
   bool parseProgramDoc(const JsonDocument &doc, std::vector<BlocklyCommand> &setupOut,
                        std::vector<BlocklyCommand> &loopOut,
                        std::vector<BlocklyProcedure> &procsOut,
-                       std::vector<BlocklyFunctions::Declaration> *declarations = nullptr) {
-    lastParseError = nullptr;
+                       std::vector<BlocklyFunctions::Declaration> *declarations = nullptr, ProgramPins *parsedPins = nullptr) {
+    ProgramPins pins;
+    pins.inspect(doc.as<JsonVariantConst>());
+    if (parsedPins) *parsedPins = pins;
+    lastParseError = pins.conflict(i2cOwnershipHook != nullptr);
+    if (lastParseError) return false;
     std::vector<BlocklyFunctions::Declaration> scratch;
     if (!readDirectory(doc["functions"], declarations ? *declarations : scratch)) {
       lastParseError = "invalid_directory";
@@ -2833,7 +2864,7 @@ public:
       return false;
 #endif
       if (doc["phaseKit"] != 1 || doc["setup"].size() || doc["loop"].size() ||
-          programUsesDownstreamI2c(doc.as<JsonVariantConst>())) return false;
+          pins.oled) return false;
       bool event = false;
       for (JsonObjectConst proc : doc["procedures"].as<JsonArrayConst>()) {
         const String name = proc["name"] | "";
@@ -2850,12 +2881,7 @@ public:
         declared |= 1u << slot;
       }
     }
-    const JsonVariantConst program = doc.as<JsonVariantConst>();
-    if ((programUsesDownstreamI2c(program) && downstreamResourceConflict(program)) ||
-        (programUsesDownstreamI2c(program, true) && downstreamResourceConflict(program, true))) {
-      lastParseError = "i2c_role_conflict";
-      return false;
-    }
+
     if (!doc["setup"].is<JsonArrayConst>() || !doc["loop"].is<JsonArrayConst>()) return false;
 
     JsonArrayConst procArr;
@@ -3290,7 +3316,7 @@ public:
   int readSensorValue(const BlocklyCommand &cmd) {
     if (cmd.message.startsWith("tcs34725_")) {
       const bool predicate = cmd.message == "tcs34725_is_color";
-      if (!downstreamMode) return predicate ? 0 : -1;
+      if (!colorPinsInUse) return predicate ? 0 : -1;
       const int result = cmd.message == "tcs34725_read" ? colorSensor.readChannel(cmd.value) :
         cmd.message == "tcs34725_rgb" ? colorSensor.rgb(cmd.value) : colorSensor.derived(cmd.value);
       if (colorSensor.failed() && !colorErrorReported) {
@@ -3597,7 +3623,7 @@ public:
         break;
       }
       case CMD_TCS_CONFIG:
-        if (downstreamMode) {
+        if (colorPinsInUse) {
           if (cmd.direction == 'G') colorSensor.setGain(cmd.value);
           else colorSensor.setCycles(cmd.value);
         }

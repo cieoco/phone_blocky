@@ -12,8 +12,10 @@ let boardTagSupport = false;
 let boardModeSupport = false;
 let boardRgbSupport = false;
 let boardTcsExtended = false;
+let boardHasUpstream = false;
 let boardI2cRole = 'unknown';
-const I2C_CONFLICT_TEXT = 'I2C GPIO 21／22 只能擇一：OLED／顏色感測器對下、對外功能對上，或一般 GPIO，不能混用';
+const I2C_CONFLICT_TEXT = 'I2C GPIO 21／22 只能擇一：OLED 對下、對外功能對上，或一般 GPIO，不能混用';
+const COLOR_PIN_CONFLICT_TEXT = '顏色感測器使用 GPIO32（SDA）和 GPIO26（SCL）。請將使用同一腳位的積木改接其他腳位，或移除其中一項。';
 function inspectI2cProgram(value, state = {oled:false, tcs:false, upstream:false, gpio:false}) {
   if (!value || typeof value !== 'object') return state;
   if (Array.isArray(value)) { value.forEach(v => inspectI2cProgram(v, state)); return state; }
@@ -24,7 +26,11 @@ function inspectI2cProgram(value, state = {oled:false, tcs:false, upstream:false
       (value.command === 'amb82_set_mode' && value.mode === 'objects')) state.objects = true;
   if (value.command === 'amb82_vision') { state.vision = true; state.upstream = true; if (String(value.field).startsWith('tag')) state.tag = true; }
   if ((value.command || '').startsWith('blockly_func_') || (value.functions || []).length) state.upstream = true;
-  for (const key of ['pin','trigPin','echoPin']) if ([21,22].includes(Number(value[key]))) state.gpio = true;
+  for (const key of ['pin','trigPin','echoPin']) {
+    const pin = Number.parseInt(value[key], 10);
+    if ([21,22].includes(pin)) state.gpio = true;
+    if ([32,26].includes(pin)) state.colorGpio = true;
+  }
   Object.values(value).forEach(v => inspectI2cProgram(v, state));
   return state;
 }
@@ -32,14 +38,22 @@ function updateI2cWarnings() {
   if (!workspace) return;
   const blocks = workspace.getAllBlocks(false);
   const enabled = b => !(b.isEnabled && !b.isEnabled()) && !(b.getInheritedDisabled && b.getInheritedDisabled());
-  const peripherals = blocks.filter(b => enabled(b) && (b.type.startsWith('oled_') || b.type.startsWith('tcs34725_')));
-  const conflicts = blocks.filter(b => enabled(b) && (b.type === 'amb82_vision' || b.type === 'amb82_apriltag' || b.type === 'amb82_objects' || b.type === 'amb82_set_mode' || b.type.startsWith('blockly_func_') ||
-    ['PIN','TRIG','ECHO'].some(k => [21,22].includes(Number(b.getFieldValue(k))))));
+  const active = blocks.filter(enabled);
+  const usesPins = (block, pins) => ['PIN','TRIG','ECHO'].some(k => pins.includes(Number.parseInt(block.getFieldValue(k), 10)));
+  const oled = active.filter(b => b.type.startsWith('oled_'));
+  const color = active.filter(b => b.type.startsWith('tcs34725_'));
+  const colorGpio = active.filter(b => usesPins(b, [32,26]));
+  const primaryGpio = active.filter(b => usesPins(b, [21,22]));
+  const upstream = active.filter(b => b.type.startsWith('amb82_') || b.type.startsWith('blockly_func_') || ['match_auto','match_manual'].includes(b.type));
+  const clashes = (b, left, right) => left.length && right.length && (left.includes(b) || right.includes(b));
   for (const b of blocks) {
     let warning = null;
-    if (peripherals.length && conflicts.length && (peripherals.includes(b) || conflicts.includes(b))) warning = I2C_CONFLICT_TEXT;
-    else if (peripherals.includes(b)) warning = (b.type.startsWith('tcs34725_') ? (!boardTcsSupport || (b.type === 'tcs34725_rgb' && !boardRgbSupport) || (b.type !== 'tcs34725_read' && !boardTcsExtended)) : !boardOledSupport) ? '尚未確認板子支援此 I2C 周邊：請連線並更新韌體' :
-      (boardI2cRole === 'upstream' ? '執行將停用對上 I2C，改為對下周邊；請先移除上層主控接線' : null);
+    if (clashes(b, color, colorGpio)) warning = COLOR_PIN_CONFLICT_TEXT;
+    else if ((boardHasUpstream && primaryGpio.includes(b)) || clashes(b, oled, upstream) || clashes(b, oled, primaryGpio) || clashes(b, upstream, primaryGpio)) warning = I2C_CONFLICT_TEXT;
+    else if (color.includes(b) && (!boardTcsSupport || (b.type === 'tcs34725_rgb' && !boardRgbSupport) ||
+             (b.type !== 'tcs34725_read' && !boardTcsExtended))) warning = '請連線並更新韌體，以使用 SDA32／SCL26 顏色感測器';
+    else if (oled.includes(b) && !boardOledSupport) warning = '尚未確認板子支援 OLED：請連線並更新韌體';
+    else if (oled.includes(b) && boardI2cRole === 'upstream') warning = '執行將停用對上 I2C，請先移除上層主控接線';
     b.setWarningText(warning, 'i2c-role');
   }
 }
@@ -311,6 +325,7 @@ function initWebSocket() {
   boardOledSupport = false;
   boardTcsSupport = false; boardRgbSupport = false; boardTcsExtended = false;
   boardVisionSupport = false; boardObjectSupport = false; boardTagSupport = false; boardModeSupport = false;
+  boardHasUpstream = false;
   boardI2cRole = 'unknown';
   socket.onopen = () => {
     appendSensorOutput("WebSocket 已連線");
@@ -330,13 +345,14 @@ function initWebSocket() {
       }
       if (data.type === 'capabilities') {
         boardOledSupport = data.oled_ssd1306_128x32 === true;
-        boardTcsSupport = data.tcs34725 === true;
+        boardTcsSupport = data.tcs34725 === true && data.tcs34725_sda === 32 && data.tcs34725_scl === 26;
         boardVisionSupport = data.amb82_vision === true;
         boardObjectSupport = data.amb82_objects === true;
         boardTagSupport = data.amb82_apriltag === true;
         boardModeSupport = data.amb82_mode_switch === true;
         boardRgbSupport = data.tcs34725_rgb === true;
         boardTcsExtended = data.tcs34725_extended === true;
+        boardHasUpstream = data.upstream_i2c === true || data.i2c_role === 'upstream';
         boardI2cRole = data.i2c_role || 'unknown';
         updateI2cWarnings();
         return;
@@ -361,7 +377,7 @@ function initWebSocket() {
   };
 
   socket.onclose = () => {
-    if (ws === socket) { ws = null; boardVisionSupport = false; boardObjectSupport = false; boardTagSupport = false; boardModeSupport = false; boardTcsSupport = false; boardRgbSupport = false; boardTcsExtended = false; boardOledSupport = false; boardI2cRole = 'unknown'; updateI2cWarnings(); }
+    if (ws === socket) { ws = null; boardVisionSupport = false; boardObjectSupport = false; boardTagSupport = false; boardModeSupport = false; boardTcsSupport = false; boardRgbSupport = false; boardTcsExtended = false; boardOledSupport = false; boardHasUpstream = false; boardI2cRole = 'unknown'; updateI2cWarnings(); }
     appendSensorOutput("連線關閉，2 秒後重連");
     if (wsReconnectEnabled && !wsReconnectTimer) {
       wsReconnectTimer = setTimeout(initWebSocket, WS_RECONNECT_DELAY_MS);
@@ -479,16 +495,18 @@ function buildProgJson(irNodes, ws = null) {
     throw new Error(`積木巢狀太深：目前 ${depth} 層，最多 ${MAX_BLOCK_DEPTH} 層（如果／重複／當…重複互相包的層數，呼叫副程式也算一層）`);
   }
   const resources = inspectI2cProgram(json);
-  if (((resources.oled || resources.tcs) && (json.phaseKit || resources.upstream || resources.gpio)) ||
-      (resources.vision && resources.gpio)) throw new Error(I2C_CONFLICT_TEXT);
+  if (resources.tcs && resources.colorGpio) throw new Error(COLOR_PIN_CONFLICT_TEXT);
+  const upstream = json.phaseKit || resources.upstream;
+  if ((resources.oled && upstream) || ((boardHasUpstream || upstream || resources.oled) && resources.gpio)) throw new Error(I2C_CONFLICT_TEXT);
   return json;
 }
 
 // 韌體錯誤代碼 → 使用者看得懂的說明
 const FIRMWARE_ERROR_TEXT = {
   phase_slot_reserved: "雙階段配件功能請使用 0～7，每個編號宣告一次",
+  tcs_pin_conflict: COLOR_PIN_CONFLICT_TEXT,
   i2c_role_conflict: I2C_CONFLICT_TEXT,
-  tcs34725_read_failed: '顏色感測器讀取失敗（-1），請檢查 0x29 模組的供電與 SDA21／SCL22 接線；系統會自動重試',
+  tcs34725_read_failed: '顏色感測器讀取失敗（-1），請檢查 0x29 模組的供電與 SDA32／SCL26 接線；系統會自動重試',
   oled_not_found: 'OLED 初始化或通訊失敗，請檢查接線及 0x3C／0x3D 位址後重新執行',
   nesting_too_deep: `積木巢狀太深（最多 ${MAX_BLOCK_DEPTH} 層）`,
   json_parse_failed: '程式格式錯誤或巢狀太深，板子無法解析',
@@ -600,7 +618,7 @@ function runBlocklyCode() {
       if (inspectI2cProgram(payload).modeSwitch && !boardModeSupport) throw new Error('請更新 Blockly I²C 韌體以切換 AMB82 模式');
       if (inspectI2cProgram(payload).rgb && !boardRgbSupport) throw new Error('請更新韌體以讀取 0～255 RGB');
       if (inspectI2cProgram(payload).tcsExtended && !boardTcsExtended) throw new Error('請更新韌體以支援顏色感測器進階功能');
-      if (inspectI2cProgram(payload).tcs && !boardTcsSupport) throw new Error('板子尚未確認支援 TCS34725，請更新韌體並重新連線');
+      if (inspectI2cProgram(payload).tcs && !boardTcsSupport) throw new Error('板子尚未確認支援 SDA32／SCL26 的 TCS34725，請更新韌體並重新連線');
       if (inspectI2cProgram(payload).oled && !boardOledSupport) throw new Error('板子尚未確認支援 OLED，請更新韌體並重新連線');
       pendingRunId = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
       payload.run_id = pendingRunId;
@@ -661,7 +679,7 @@ async function saveFile() {
     if (inspectI2cProgram(payload.json).modeSwitch && !boardModeSupport) throw new Error('請更新 Blockly I²C 韌體以切換 AMB82 模式');
     if (inspectI2cProgram(payload.json).rgb && !boardRgbSupport) throw new Error('請更新韌體以讀取 0～255 RGB');
       if (inspectI2cProgram(payload.json).tcsExtended && !boardTcsExtended) throw new Error('請更新韌體以支援顏色感測器進階功能');
-      if (inspectI2cProgram(payload.json).tcs && !boardTcsSupport) throw new Error('板子尚未確認支援 TCS34725，請更新韌體並重新連線');
+      if (inspectI2cProgram(payload.json).tcs && !boardTcsSupport) throw new Error('板子尚未確認支援 SDA32／SCL26 的 TCS34725，請更新韌體並重新連線');
     if (inspectI2cProgram(payload.json).oled && !boardOledSupport) throw new Error('板子尚未確認支援 OLED，請更新韌體並重新連線');
     // 板子上只存一支：畫面上的程式不是從 ESP32 開的、而板子上已經有程式時，先確認會覆蓋
     if (!workspaceMatchesEsp32) {

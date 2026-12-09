@@ -228,10 +228,11 @@
         <tr><td><span class="gpio">2</span></td><td>數位 I/O</td><td>數位輸出 / 超音波 Trig</td><td>也是板子 LED；開機時低電位</td></tr>
         <tr><td><span class="gpio">4</span></td><td>數位輸入</td><td>樂高按鈕</td><td>INPUT_PULLUP</td></tr>
         <tr><td><span class="gpio">15</span></td><td>數位輸入</td><td>數位讀取</td><td>Strapping pin，開機勿強拉</td></tr>
-        <tr><td><span class="gpio">26</span></td><td>數位輸出 / PWM / DAC</td><td>PWM / 類比輸出</td><td>支援 DAC 輸出</td></tr>
-        <tr><td><span class="gpio">32</span></td><td>數位輸入 / ADC</td><td>類比讀取</td><td>可改作 I2C SDA</td></tr>
-        <tr><td><span class="gpio">33</span></td><td>數位輸入 / ADC</td><td>超音波 Echo</td><td>可改作 I2C SCL</td></tr>
+        <tr><td><span class="gpio">26</span></td><td>數位輸出 / PWM / DAC</td><td>PWM / 類比輸出</td><td>使用顏色積木時接 TCS34725 SCL</td></tr>
+        <tr><td><span class="gpio">32</span></td><td>數位輸入 / ADC</td><td>類比讀取</td><td>使用顏色積木時接 TCS34725 SDA</td></tr>
+        <tr><td><span class="gpio">33</span></td><td>數位輸入 / ADC</td><td>超音波 Echo</td><td>可與顏色感測同時使用</td></tr>
       </table>
+      <p>TCS34725 接 3.3V 與 GND，SDA／SCL 上拉至 3.3V。GPIO21／22 留給主控。需要同時量距離時，超音波仍接 TRIG 2／ECHO 33。</p>
     </div>
   </div>
 

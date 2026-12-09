@@ -24,8 +24,7 @@ parsers = section('  std::shared_ptr<BlocklyValueExpression> parseValueExpressio
 parsers = 'std::shared_ptr<BlocklyValueExpression> parseValueExpression(' + parsers
 oled = section('          cmd.type = CMD_OLED;',
                '        } else if (strcmp(commandStr, "amb82_set_mode") == 0)')
-resources = 'static bool programUsesDownstreamI2c(' + section(
-    '  static bool programUsesDownstreamI2c(', '  bool parseProgramDoc(')
+resources = 'struct ProgramPins {' + section('  struct ProgramPins {', '  bool parseProgramDoc(')
 # Compile the real parser statements; only hardware/Arduino dependencies are stubbed.
 test = r'''
 #include <ArduinoJson.h>
@@ -43,17 +42,20 @@ int parseIntOrString(JsonVariantConst v, int fallback) {
   if (v.is<const char *>()) return std::atoi(v.as<const char *>());
   return v.as<int>();
 }
-''' + parsers + '\nconstexpr int I2C_SLAVE_SDA_PIN=21, I2C_SLAVE_SCL_PIN=22;\n' + resources + '\nbool parseOled(JsonObjectConst jsonObj, BlocklyCommand &cmd) {\n' + r'''
+''' + parsers + '\nconstexpr int I2C_SLAVE_SDA_PIN=21, I2C_SLAVE_SCL_PIN=22, TCS34725_SDA_PIN=32, TCS34725_SCL_PIN=26;\n' + resources + '\nbool parseOled(JsonObjectConst jsonObj, BlocklyCommand &cmd) {\n' + r'''
 const char *commandStr = jsonObj["command"] | "";
 cmd.type = CMD_OLED;
 ''' + oled + r'''
 return true;
 }
+ProgramPins pins(const JsonDocument &doc) {
+  ProgramPins p; p.inspect(doc.as<JsonVariantConst>()); return p;
+}
 int main() {
   for (const char *kind : {"tcs34725_lux","tcs34725_cct","tcs34725_color","tcs34725_is_color"}) {
     DynamicJsonDocument doc(512); doc["command"]=kind; doc["color"]=4;
     assert(parseValueExpression(doc.as<JsonVariantConst>()));
-    assert(programUsesDownstreamI2c(doc.as<JsonVariantConst>()));
+    assert((pins(doc).color && !pins(doc).oled));
   }
   for (int color : {-1,5,21}) {
     DynamicJsonDocument doc(512); doc["command"]="tcs34725_is_color"; doc["color"]=color;
@@ -72,18 +74,18 @@ int main() {
     camera["classId"]=id;
     assert(bool(parseValueExpression(camera.as<JsonVariantConst>())) == (id>=-1 && id<80));
   }
-  assert(downstreamResourceConflict(camera.as<JsonVariantConst>()));
-  assert(!downstreamResourceConflict(camera.as<JsonVariantConst>(),true));
+  assert(pins(camera).upstream);
+  assert(!pins(camera).primaryGpio);
   camera["command"]="amb82_set_mode"; camera["mode"]="apriltag";
-  assert(programUsesDownstreamI2c(camera.as<JsonVariantConst>(),true));
-  assert(downstreamResourceConflict(camera.as<JsonVariantConst>()));
+  assert(pins(camera).upstream);
+  assert(pins(camera).upstream);
   for (const char *channel : {"r","g","b","c"}) {
     DynamicJsonDocument doc(512);
     doc["command"]="tcs34725_read"; doc["channel"]=channel;
     auto expr = parseValueExpression(doc.as<JsonVariantConst>());
     assert(expr && expr->auxPin >= 0 && expr->auxPin <= 3);
-    assert(programUsesDownstreamI2c(doc.as<JsonVariantConst>()));
-    assert(!downstreamResourceConflict(doc.as<JsonVariantConst>()));
+    assert((pins(doc).color && !pins(doc).oled));
+    assert(!pins(doc).conflict());
   }
   for (const char *channel : {"", "x", "red", "R"}) {
     DynamicJsonDocument doc(512);
@@ -92,10 +94,19 @@ int main() {
   }
   DynamicJsonDocument nested(2048);
   assert(!deserializeJson(nested, R"({"procedures":[{"body":[{"command":"oled_value","value":{"command":"tcs34725_read","channel":"c"}}]}]})"));
-  assert(programUsesDownstreamI2c(nested.as<JsonVariantConst>()));
-  assert(!downstreamResourceConflict(nested.as<JsonVariantConst>()));
+  assert((pins(nested).oled && pins(nested).color));
+  assert(!pins(nested).conflict());
   nested["functions"].to<JsonArray>().add().to<JsonObject>()["idx"]=0;
-  assert(downstreamResourceConflict(nested.as<JsonVariantConst>()));
+  assert(pins(nested).conflict());
+  assert(!deserializeJson(nested, R"({"functions":[{"idx":0}],"procedures":[{"body":[{"command":"blockly_func_set","value":{"command":"tcs34725_color"}},{"command":"arduinoUltrasonic","trigPin":"2","echoPin":"33"}]}]})"));
+  assert(pins(nested).color && pins(nested).upstream && !pins(nested).conflict());
+  for (const char *key : {"pin","trigPin","echoPin"}) for (int pin : {26,32}) {
+    nested["procedures"][0]["body"][1][key] = std::to_string(pin);
+    assert(std::string(pins(nested).conflict()) == "tcs_pin_conflict");
+    nested["procedures"][0]["body"][1].remove(key);
+  }
+  assert(!deserializeJson(nested, R"({"command":"digitalWrite","pin":21})"));
+  assert(!pins(nested).conflict() && std::string(pins(nested).conflict(true)) == "i2c_role_conflict");
   const char *values[] = {
     "0", "123", "-45",
     R"({"command":"legoButton","pin":"4"})",

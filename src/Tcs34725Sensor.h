@@ -14,20 +14,20 @@ class Tcs34725Sensor {
   uint32_t sampleMs() const { return (cycles_ * 24U + 9) / 10; }
   uint8_t gainReg() const { return gain_ == 60 ? 3 : gain_ == 16 ? 2 : gain_ == 4 ? 1 : 0; }
   bool writeReg(uint8_t reg, uint8_t value) {
-    Wire.beginTransmission(TCS34725_ADDRESS);
-    Wire.write(0x80 | reg);
-    Wire.write(value);
-    return Wire.endTransmission() == 0;
+    bus_.wire().beginTransmission(TCS34725_ADDRESS);
+    bus_.wire().write(0x80 | reg);
+    bus_.wire().write(value);
+    return bus_.wire().endTransmission() == 0;
   }
   bool readRegs(uint8_t reg, uint8_t *out, uint8_t count) {
-    Wire.beginTransmission(TCS34725_ADDRESS);
-    Wire.write(0xA0 | reg); // command + auto increment
-    if (Wire.endTransmission(false) != 0) return false;
-    if (Wire.requestFrom(TCS34725_ADDRESS, count) != count) {
-      while (Wire.available()) Wire.read();
+    bus_.wire().beginTransmission(TCS34725_ADDRESS);
+    bus_.wire().write(0xA0 | reg); // command + auto increment
+    if (bus_.wire().endTransmission(false) != 0) return false;
+    if (bus_.wire().requestFrom(TCS34725_ADDRESS, count) != count) {
+      while (bus_.wire().available()) bus_.wire().read();
       return false;
     }
-    for (uint8_t i = 0; i < count; ++i) out[i] = Wire.read();
+    for (uint8_t i = 0; i < count; ++i) out[i] = bus_.wire().read();
     return true;
   }
   int fail(uint32_t now) {

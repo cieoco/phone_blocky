@@ -682,7 +682,7 @@ Blockly.Blocks['tcs34725_rgb'] = {
     ]), 'CHANNEL').appendField('（0～255）');
     this.setOutput(true,'Number');
     this.setColour(190);
-    this.setTooltip('依總光量換算 RGB 分量。準備中或通訊失敗回 -1。');
+    this.setTooltip('SDA32/SCL26，依總光量換算 RGB 分量。準備中或通訊失敗回 -1。');
   }
 };
 
@@ -758,7 +758,7 @@ Blockly.Blocks['tcs34725_read'] = {
       ]), 'CHANNEL');
     this.setOutput(true, 'Number');
     this.setColour(190);
-    this.setTooltip('TCS34725，SDA21/SCL22、0x29；預設24ms、1倍增益。自動初始化，讀取原始 RGBC，準備中或失敗回 -1。可與 OLED 共用，與對上主控互斥。');
+    this.setTooltip('TCS34725，SDA32/SCL26、0x29；預設24ms、1倍增益。自動初始化，讀取原始 RGBC，準備中或失敗回 -1。可同時使用超音波與主控。');
   }
 };
 
@@ -799,6 +799,6 @@ for (const [kind, label, options, field] of [
     if (kind === 'color') {
       this.setCommentText('顏色代碼對照\n1：紅色\n2：黃色\n3：藍色\n4：綠色\n0：未知顏色\n-1：尚未取得可用結果（準備中、讀取失敗或過曝）');
     }
-    this.setTooltip('SDA21/SCL22。設定建議放 setup；每次執行預設 1 倍、24ms。照度與色溫為估算；顏色代碼 0未知/1紅/2黃/3藍/4綠，受光源與距離影響。準備中、失敗或曝光飽和回 -1；是否為顏色回 false。');
+    this.setTooltip('SDA32/SCL26。設定建議放 setup；每次執行預設 1 倍、24ms。照度與色溫為估算；顏色代碼 0未知/1紅/2黃/3藍/4綠，受光源與距離影響。準備中、失敗或曝光飽和回 -1；是否為顏色回 false。');
   }};
 }
