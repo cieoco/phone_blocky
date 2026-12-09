@@ -1,0 +1,192 @@
+<xml xmlns="https://developers.google.com/blockly/xml">
+ <block type="arduino_setup" x="20" y="20">
+   <statement name="SETUP_BODY">
+   <block type="blockly_directory_entry">
+     <comment pinned="false" h="108" w="280">主控編輯器會看到這兩個名字：「夾取請求」由主控寫入，「夾取完成」由本板回報。</comment>
+     <field name="IDX">0</field>
+     <field name="ID">41</field>
+     <field name="ROLE">2</field>
+     <field name="NAME">夾取請求</field>
+     <field name="KIND">DIGITAL</field>
+     <field name="UNIT">0</field>
+     <next>
+     <block type="blockly_directory_entry">
+       <field name="IDX">1</field>
+       <field name="ID">42</field>
+       <field name="ROLE">1</field>
+       <field name="NAME">夾取完成</field>
+       <field name="KIND">DIGITAL</field>
+       <field name="UNIT">0</field>
+       <next>
+       <block type="arduino_pinMode">
+         <field name="PIN">33</field>
+         <field name="MODE">INPUT_PULLUP</field>
+         <next>
+         <block type="motor_stop">
+           <field name="MOTOR">1</field>
+         </block>
+         </next>
+       </block>
+       </next>
+     </block>
+     </next>
+   </block>
+   </statement>
+   <next>
+   <block type="arduino_loop">
+     <statement name="LOOP_BODY">
+     <block type="controls_if">
+       <value name="IF0">
+       <block type="logic_compare">
+         <field name="OP">EQ</field>
+         <value name="A">
+         <block type="blockly_func_get">
+           <field name="IDX">0</field>
+         </block>
+         </value>
+         <value name="B">
+         <block type="math_number">
+           <field name="NUM">0</field>
+         </block>
+         </value>
+       </block>
+       </value>
+       <statement name="DO0">
+       <block type="motor_stop">
+         <comment pinned="false" h="108" w="280">沒有請求：停住、完成歸 0、記下時間。主控會先等完成歸 0 才送請求。</comment>
+         <field name="MOTOR">1</field>
+         <next>
+         <block type="blockly_func_set">
+           <field name="IDX">1</field>
+           <value name="VALUE">
+           <block type="math_number">
+             <field name="NUM">0</field>
+           </block>
+           </value>
+           <next>
+           <block type="variables_set">
+             <field name="VAR">開始時間</field>
+             <value name="VALUE">
+             <block type="arduino_millis">
+             </block>
+             </value>
+           </block>
+           </next>
+         </block>
+         </next>
+       </block>
+       </statement>
+       <statement name="ELSE">
+       <block type="controls_if">
+         <value name="IF0">
+         <block type="logic_compare">
+           <field name="OP">EQ</field>
+           <value name="A">
+           <block type="blockly_func_get">
+             <field name="IDX">1</field>
+           </block>
+           </value>
+           <value name="B">
+           <block type="math_number">
+             <field name="NUM">0</field>
+           </block>
+           </value>
+         </block>
+         </value>
+         <statement name="DO0">
+         <block type="controls_if">
+           <value name="IF0">
+           <block type="logic_compare">
+             <field name="OP">EQ</field>
+             <value name="A">
+             <block type="arduino_digitalRead">
+               <field name="PIN">33</field>
+             </block>
+             </value>
+             <value name="B">
+             <block type="math_number">
+               <field name="NUM">0</field>
+             </block>
+             </value>
+           </block>
+           </value>
+           <statement name="DO0">
+           <block type="motor_stop">
+             <field name="MOTOR">1</field>
+             <next>
+             <block type="blockly_func_set">
+               <comment pinned="false" h="92" w="240">壓到限位：回報完成，主控任務才往下走。</comment>
+               <field name="IDX">1</field>
+               <value name="VALUE">
+               <block type="math_number">
+                 <field name="NUM">1</field>
+               </block>
+               </value>
+             </block>
+             </next>
+           </block>
+           </statement>
+           <statement name="ELSE">
+           <block type="controls_if">
+             <value name="IF0">
+             <block type="logic_compare">
+               <field name="OP">GT</field>
+               <value name="A">
+               <block type="math_arithmetic">
+                 <field name="OP">MINUS</field>
+                 <value name="A">
+                 <block type="arduino_millis">
+                 </block>
+                 </value>
+                 <value name="B">
+                 <block type="variables_get">
+                   <field name="VAR">開始時間</field>
+                 </block>
+                 </value>
+               </block>
+               </value>
+               <value name="B">
+               <block type="math_number">
+                 <field name="NUM">3000</field>
+               </block>
+               </value>
+             </block>
+             </value>
+             <statement name="DO0">
+             <block type="motor_stop">
+               <comment pinned="false" h="92" w="240">本地保護：3 秒沒壓到就自己停，不回報完成。</comment>
+               <field name="MOTOR">1</field>
+             </block>
+             </statement>
+             <statement name="ELSE">
+             <block type="motor_pwm">
+               <field name="MOTOR">1</field>
+               <field name="DIRECTION">FORWARD</field>
+               <value name="PWM">
+               <shadow type="math_number">
+                 <field name="NUM">30</field>
+               </shadow>
+               </value>
+             </block>
+             </statement>
+           </block>
+           </statement>
+         </block>
+         </statement>
+       </block>
+       </statement>
+       <next>
+       <block type="arduino_delay">
+         <value name="DELAY_TIME">
+         <shadow type="math_number">
+           <field name="NUM">20</field>
+         </shadow>
+         </value>
+       </block>
+       </next>
+     </block>
+     </statement>
+   </block>
+   </next>
+ </block>
+</xml>

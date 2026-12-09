@@ -279,6 +279,47 @@ for (const ex of manifest.examples) {
         ]);
         assert.ok(JSON.stringify(prog.loop).includes('"command":"blockly_emit_event","idx":2'));
     }
+    if (ex.id === '66-host-request-done') {
+        assert.deepEqual(prog.functions.map(d=>[d.idx,d.id,d.role,d.name,d.analog,d.readable]), [
+            [0,41,2,'夾取請求',false,false],[1,42,1,'夾取完成',false,true]
+        ]);
+        // Run the loop against a fake board: the host handshake must see done go 0 -> 1 -> 0.
+        const board = {func:[0,0], limit:1, now:0, motor:null, vars:{}};
+        const val = e => {
+            switch (e.command) {
+                case 'math_number': return Number(e.number);
+                case 'blockly_func_get': return board.func[e.idx];
+                case 'digitalRead': assert.equal(e.pin,'33'); return board.limit;
+                case 'arduino_millis': return board.now;
+                case 'variable_get': return board.vars[e.variableName] ?? 0;
+                case 'math_arithmetic': assert.equal(e.operator,'MINUS'); return val(e.left) - val(e.right);
+                case 'logic_compare': return {EQ:(a,b)=>a===b, GT:(a,b)=>a>b}[e.operator](val(e.left), val(e.right));
+                default: throw Error('unexpected value '+e.command);
+            }
+        };
+        const run = list => list.forEach(c => {
+            if (c.command === 'if') return run(val(c.condition) ? c.then : c.else);
+            if (c.command === 'blockly_func_set') return void (board.func[c.idx] = val(c.value));
+            if (c.command === 'variable_set') return void (board.vars[c.variableName] = val(c.value));
+            if (c.cmd === 'stop') return void (board.motor = 'stop');
+            if (c.cmd === 'pwm') return void (board.motor = c.motor+':'+c.duty);
+            if (c.cmd === 'delay') return;
+            throw Error('unexpected step '+JSON.stringify(c));
+        });
+        const tick = (ms=20) => { board.now += ms; run(prog.loop); };
+        board.func[1] = 1; tick();
+        assert.deepEqual([board.func[1], board.motor], [0,'stop'], '66: no request clears done');
+        board.func[0] = 1; tick();
+        assert.deepEqual([board.func[1], board.motor], [0,'1:30'], '66: request closes the gripper');
+        board.limit = 0; tick();
+        assert.deepEqual([board.func[1], board.motor], [1,'stop'], '66: limit stops and reports done');
+        board.limit = 1; tick();
+        assert.deepEqual([board.func[1], board.motor], [1,'stop'], '66: done holds until the host withdraws');
+        board.func[0] = 0; tick();
+        assert.deepEqual([board.func[1], board.motor], [0,'stop'], '66: withdrawn request clears done');
+        board.func[0] = 1; tick(); tick(3000);
+        assert.deepEqual([board.func[1], board.motor], [0,'stop'], '66: local 3 s guard stops without done');
+    }
     for (const servo of prog.setup.filter(c => c.cmd === 'servo')) {
         assert.equal(servo.deg, 90, `${file}: 舵機應從 90° 開始`);
     }
@@ -400,7 +441,9 @@ for (const ex of manifest.examples) {
         assert.ok(c && (c.cmd || c.command), `${file}: 產出了沒有 cmd/command 的指令 ${JSON.stringify(c)}`);
     }
 }
-assert.ok(totalBytes <= 164 * 1024, '範例總量超過 164 KiB，LittleFS 空間要重新評估');
+// 2026-12-09 re-evaluated: all of data/ is about 935 KiB in the 1700 KiB LittleFS partition,
+// and the firmware writes nothing else there at run time.
+assert.ok(totalBytes <= 192 * 1024, '範例總量超過 192 KiB，LittleFS 空間要重新評估');
 
 // Known-good output for the examples shipped today; catches silent protocol drift
 // (deg is fixed-point ×100, duty is signed ±100).
