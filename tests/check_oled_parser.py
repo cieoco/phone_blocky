@@ -43,7 +43,13 @@ int parseIntOrString(JsonVariantConst v, int fallback) {
   if (v.is<const char *>()) return std::atoi(v.as<const char *>());
   return v.as<int>();
 }
-''' + parsers + '\nconstexpr int I2C_SLAVE_SDA_PIN=21, I2C_SLAVE_SCL_PIN=22;\n' + resources + '\nbool parseOled(JsonObjectConst jsonObj, BlocklyCommand &cmd) {\n' + r'''
+''' + parsers + '\nconstexpr int I2C_SLAVE_SDA_PIN=21, I2C_SLAVE_SCL_PIN=22;\n' + r'''
+namespace amb82direct {
+bool on = false;
+inline bool enabled() { return on; }
+inline bool ownsPin(int pin) { return on && (pin == 32 || pin == 26); }
+}
+''' + resources + '\nbool parseOled(JsonObjectConst jsonObj, BlocklyCommand &cmd) {\n' + r'''
 const char *commandStr = jsonObj["command"] | "";
 cmd.type = CMD_OLED;
 ''' + oled + r'''
@@ -77,6 +83,27 @@ int main() {
   camera["command"]="amb82_set_mode"; camera["mode"]="apriltag";
   assert(programUsesDownstreamI2c(camera.as<JsonVariantConst>(),true));
   assert(downstreamResourceConflict(camera.as<JsonVariantConst>()));
+  // AMB82 direct UART: camera blocks no longer need upstream I2C, but GPIO32/26 are taken.
+  amb82direct::on = true;
+  assert(!programUsesDownstreamI2c(camera.as<JsonVariantConst>(),true));
+  assert(!downstreamResourceConflict(camera.as<JsonVariantConst>()));
+  {
+    DynamicJsonDocument mixed(1024);
+    assert(!deserializeJson(mixed, R"({"setup":[{"command":"amb82_set_mode","mode":"color"}],"loop":[{"command":"oled_value","value":{"command":"amb82_vision","field":"found"}}]})"));
+    assert(!downstreamResourceConflict(mixed.as<JsonVariantConst>()));
+    assert(!usesAmb82UartPin(mixed.as<JsonVariantConst>()));
+    DynamicJsonDocument pins(1024);
+    assert(!deserializeJson(pins, R"({"loop":[{"command":"if","condition":{"command":"analogRead","pin":32}}]})"));
+    assert(usesAmb82UartPin(pins.as<JsonVariantConst>()));
+    assert(!deserializeJson(pins, R"({"loop":[{"command":"analogWrite","pin":"26","value":9}]})"));
+    assert(usesAmb82UartPin(pins.as<JsonVariantConst>()));
+    assert(!deserializeJson(pins, R"({"loop":[{"command":"arduinoUltrasonic","trigPin":2,"echoPin":33}]})"));
+    assert(!usesAmb82UartPin(pins.as<JsonVariantConst>()));
+    amb82direct::on = false;
+    assert(!deserializeJson(pins, R"({"loop":[{"command":"analogWrite","pin":26,"value":9}]})"));
+    assert(!usesAmb82UartPin(pins.as<JsonVariantConst>()));
+    assert(downstreamResourceConflict(mixed.as<JsonVariantConst>()));
+  }
   for (const char *channel : {"r","g","b","c"}) {
     DynamicJsonDocument doc(512);
     doc["command"]="tcs34725_read"; doc["channel"]=channel;

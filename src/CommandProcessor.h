@@ -21,6 +21,7 @@
 #include "OledDisplay.h"
 #include "Tcs34725Sensor.h"
 #include "VisionObservation.h"
+#include "Amb82Direct.h"
 #include "ControlTiming.h"
 
 // --- 效能優化：定義指令的枚舉和結構體 ---
@@ -121,11 +122,12 @@ struct BlocklyProcedure {
 class CommandProcessor
 {
 private:
-#if I2C_SLAVE_MODE
+  // AMB82 觀測：從機版由主控經 I2C 轉送，開啟直連時改由 UART2 直接寫入（Amb82Direct.h）。
   portMUX_TYPE visionMux = portMUX_INITIALIZER_UNLOCKED;
   VisionObservation vision;
   uint8_t requestedVisionMode = 0;
   uint32_t modeRequestedAt = 0;
+#if I2C_SLAVE_MODE
   std::atomic<uint32_t> networkReloadAt{0};
 #endif
   enum MotorRunMode {
@@ -1156,11 +1158,19 @@ private:
     resp["type"] = "capabilities";
     resp["oled_ssd1306_128x32"] = true;
 #if I2C_SLAVE_MODE
-    resp["amb82_vision"] = true;
-    resp["amb82_apriltag"] = true;
-    resp["amb82_objects"] = true;
-    resp["amb82_mode_switch"] = true;
+    const bool vision = true;
+#else
+    const bool vision = amb82direct::enabled();
 #endif
+    resp["amb82_vision"] = vision;
+    resp["amb82_apriltag"] = vision;
+    resp["amb82_objects"] = vision;
+    resp["amb82_mode_switch"] = vision;
+    resp["amb82_direct"] = amb82direct::enabled();
+    if (amb82direct::enabled()) {
+      resp["amb82_rx_pin"] = AMB82_UART_RX_PIN;
+      resp["amb82_tx_pin"] = AMB82_UART_TX_PIN;
+    }
     resp["tcs34725"] = true;
     resp["tcs34725_extended"] = true;
     resp["tcs34725_rgb"] = true;
@@ -1415,8 +1425,15 @@ private:
   }
 
 public:
-#if I2C_SLAVE_MODE
+  // 主控經 I2C 轉送的觀測。開啟直連時只信 UART，避免兩個來源交錯覆寫。
   void receiveVision(const uint8_t *frame, int length) {
+    if (amb82direct::enabled()) return;
+    portENTER_CRITICAL(&visionMux);
+    vision.receive(frame, length, millis());
+    portEXIT_CRITICAL(&visionMux);
+  }
+  // AMB82 直連 UART 收到的觀測（AMB82Rx 任務呼叫）。
+  void receiveDirectVision(const uint8_t *frame, int length) {
     portENTER_CRITICAL(&visionMux);
     vision.receive(frame, length, millis());
     portEXIT_CRITICAL(&visionMux);
@@ -1446,7 +1463,6 @@ public:
     portEXIT_CRITICAL(&visionMux);
     return value;
   }
-#endif
   CommandProcessor(MotorController &mc, ServoController &sc, PWMManager &pm)
       : motorCtrl(mc), servoCtrl(sc), encoder(nullptr), pwmMgr(pm)
   {
@@ -1737,9 +1753,8 @@ public:
     pendingProgram = false;
     if (progMutex) xSemaphoreGive(progMutex);
 
-#if I2C_SLAVE_MODE
     setVisionModeRequest(0);
-#endif
+    amb82direct::forgetMode();
     if (phased || wasPhased) {
       cancelPhaseOutputs();
       if (wasPhased && !phased && !haveDecls) haveDecls = true; // Retire system slots on editor STOP.
@@ -2027,6 +2042,17 @@ public:
     }
     const char *type = doc["type"] | "";
     const char *test = doc["test"] | "";
+    // AMB82 直連開啟時，UART2 腳位（含類比讀取預設的 GPIO32）不能被檢測改成 GPIO。
+    if (amb82direct::enabled()) {
+      bool blocked = (strcmp(test, "analogReading") == 0 || strcmp(type, "analogReading") == 0) &&
+                     doc["gpio"].isNull() && amb82direct::ownsPin(USER_ANALOG_INPUT_PIN);
+      for (const char *key : {"gpio", "pin", "trig", "echo"})
+        if (!doc[key].isNull() && amb82direct::ownsPin(parseIntOrString(doc[key], -1))) blocked = true;
+      if (blocked) {
+        sendError("amb82_uart_conflict");
+        return;
+      }
+    }
 
     if (strcmp(test, "motorControl") == 0 || strcmp(type, "motorControl") == 0)
     {
@@ -2655,7 +2681,6 @@ public:
       expr->kind = "variable_get";
       expr->variableName = obj["variableName"] | "";
     } else if (strcmp(kind, "amb82_vision") == 0) {
-#if I2C_SLAVE_MODE
       const char *field = obj["field"] | "";
       expr->kind = kind;
       static const char *const fields[] = {"found", "bearing10", "distanceMm", "tagFresh",
@@ -2673,9 +2698,6 @@ public:
         expr->value = obj["classId"].as<int>();
         if (expr->value < -1 || expr->value >= 80) return nullptr;
       }
-#else
-      return nullptr;
-#endif
     } else if (strcmp(kind, "blockly_func_get") == 0) {
       expr->kind = "func_get";
       expr->funcIdx = parseIntOrString(obj["idx"], -1);
@@ -2789,7 +2811,9 @@ public:
   static bool programUsesDownstreamI2c(JsonVariantConst v, bool visionOnly = false) {
     if (v.is<JsonObjectConst>()) {
       const char *c = v["command"] | "";
-      if (visionOnly ? (strcmp(c, "amb82_vision") == 0 || strcmp(c, "amb82_set_mode") == 0) :
+      // 直連時 AMB82 走 UART2，不再需要對上 I2C（21/22）。
+      if (visionOnly ? (!amb82direct::enabled() &&
+                        (strcmp(c, "amb82_vision") == 0 || strcmp(c, "amb82_set_mode") == 0)) :
           (strncmp(c, "oled_", 5) == 0 || strncmp(c, "tcs34725_", 9) == 0)) return true;
       for (JsonPairConst p : v.as<JsonObjectConst>())
         if (programUsesDownstreamI2c(p.value(), visionOnly)) return true;
@@ -2802,7 +2826,9 @@ public:
   static bool downstreamResourceConflict(JsonVariantConst v, bool gpioOnly = false) {
     if (v.is<JsonObjectConst>()) {
       const char *c = v["command"] | "";
-      if (!gpioOnly && (strcmp(c, "amb82_vision") == 0 || strcmp(c, "amb82_set_mode") == 0 || strncmp(c, "blockly_func_", 13) == 0 ||
+      const bool relayedVision = !amb82direct::enabled() &&
+          (strcmp(c, "amb82_vision") == 0 || strcmp(c, "amb82_set_mode") == 0);
+      if (!gpioOnly && (relayedVision || strncmp(c, "blockly_func_", 13) == 0 ||
           (v["functions"].is<JsonArrayConst>() && v["functions"].size()))) return true;
       for (const char *key : {"pin", "trigPin", "echoPin"}) {
         if (!v[key].isNull()) {
@@ -2814,6 +2840,20 @@ public:
         if (downstreamResourceConflict(p.value(), gpioOnly)) return true;
     } else if (v.is<JsonArrayConst>()) {
       for (JsonVariantConst x : v.as<JsonArrayConst>()) if (downstreamResourceConflict(x, gpioOnly)) return true;
+    }
+    return false;
+  }
+
+  // 開啟 AMB82 直連後，UART2 的兩支腳不能再被一般 GPIO／感測器積木使用。
+  static bool usesAmb82UartPin(JsonVariantConst v) {
+    if (v.is<JsonObjectConst>()) {
+      for (const char *key : {"pin", "trigPin", "echoPin"}) {
+        if (!v[key].isNull() && amb82direct::ownsPin(v[key].as<int>())) return true;
+      }
+      for (JsonPairConst p : v.as<JsonObjectConst>())
+        if (usesAmb82UartPin(p.value())) return true;
+    } else if (v.is<JsonArrayConst>()) {
+      for (JsonVariantConst x : v.as<JsonArrayConst>()) if (usesAmb82UartPin(x)) return true;
     }
     return false;
   }
@@ -2854,6 +2894,10 @@ public:
     if ((programUsesDownstreamI2c(program) && downstreamResourceConflict(program)) ||
         (programUsesDownstreamI2c(program, true) && downstreamResourceConflict(program, true))) {
       lastParseError = "i2c_role_conflict";
+      return false;
+    }
+    if (usesAmb82UartPin(program)) {
+      lastParseError = "amb82_uart_conflict";
       return false;
     }
     if (!doc["setup"].is<JsonArrayConst>() || !doc["loop"].is<JsonArrayConst>()) return false;
@@ -3109,16 +3153,12 @@ public:
               if (cmd.message[i] < 32 || cmd.message[i] > 126) return false;
           }
         } else if (strcmp(commandStr, "amb82_set_mode") == 0) {
-#if I2C_SLAVE_MODE
           const char *mode = jsonObj["mode"] | "";
           if (!strcmp(mode, "color")) cmd.value = 1;
           else if (!strcmp(mode, "apriltag")) cmd.value = 2;
           else if (!strcmp(mode, "objects")) cmd.value = 3;
           else return false;
           cmd.type = CMD_AMB82_SET_MODE;
-#else
-          return false;
-#endif
         } else if (strcmp(commandStr, "plot_print") == 0) {
           cmd.type = CMD_PLOT;
           cmd.plotSeries = jsonObj["series"] | "value";
@@ -3346,9 +3386,7 @@ public:
         millis()-ps4ButtonsAt < 250 && (ps4Buttons & (1u<<expr->pin));
     if (expr->kind == "constant") return expr->value;
     if (expr->kind == "variable_get") return getRuntimeVariable(expr->variableName);
-#if I2C_SLAVE_MODE
     if (expr->kind == "amb82_vision") return readVision(expr->auxPin, expr->value);
-#endif
     if (expr->kind == "func_get") {
       if (phased && expr->funcIdx >= 0 && expr->funcIdx < 8 &&
           (!externalFunctions_ || !externalFunctions_->hasValue(expr->funcIdx))) readUnsetAccessory = true;
@@ -3612,8 +3650,10 @@ public:
         break;
       }
       case CMD_AMB82_SET_MODE:
+        // 直連時直接從 UART2 送給相機；從機版沒開直連時，登記給主控的 0x69 輪詢轉送。
+        if (amb82direct::enabled()) amb82direct::requestMode(cmd.value);
 #if I2C_SLAVE_MODE
-        setVisionModeRequest(cmd.value);
+        else setVisionModeRequest(cmd.value);
 #endif
         break;
       case CMD_PLOT: {

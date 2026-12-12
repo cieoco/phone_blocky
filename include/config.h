@@ -50,6 +50,12 @@ static const int USER_ULTRASONIC_ECHO_PIN = 33;
 static const int USER_DIGITAL_INPUT_PIN = 15;
 static const int USER_ANALOG_INPUT_PIN = 32;
 
+// AMB82 Mini 直連（不經 i2cESP32 主控轉送）。預設關閉，在 set.html 開啟後下次開機生效。
+// 開啟時 GPIO32／26 改當 UART2，不能再給一般積木或硬體檢測使用；同步 data/hw_config.json。
+// AMB82 D21（Serial1 TX）→ GPIO32；GPIO26 → AMB82 D22（Serial1 RX）；兩板共地，3.3 V 邏輯。
+static const int AMB82_UART_RX_PIN = 32;
+static const int AMB82_UART_TX_PIN = 26;
+
 // 馬達硬體參數
 static const float GEAR_RATIO = 48.0; // 減速比 48:1 (僅供參考)
 static const float ENCODER_PPR =

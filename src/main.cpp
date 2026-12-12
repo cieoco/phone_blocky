@@ -369,6 +369,18 @@ void setup() {
     WebServerHandler::sendJsonResponse(d,channel);
   });
 
+#if !COMPETITION_COMPETITOR
+  // AMB82 直連必須在 autorun 之前決定：程式解析要知道 GPIO32/26 是否已被 UART2 佔用。
+  if (amb82direct::begin([](const uint8_t *frame, int length) {
+        cmdProcessor.receiveDirectVision(frame, length);
+      })) {
+    Serial.printf("[AMB82] 直連已啟用：UART2 RX=GPIO%d TX=GPIO%d 115200 8N1\n",
+                  AMB82_UART_RX_PIN, AMB82_UART_TX_PIN);
+  } else {
+    Serial.println("[AMB82] 直連未啟用（可在 set.html 開啟，下次開機生效）");
+  }
+#endif
+
 #if I2C_SLAVE_MODE
   // I2C 從機先起來，再啟動 WiFi。順序有意義：WiFi 的 STA 連線最多會阻塞
   // setup() 10 秒，而 I2C 的 callback 跑在 i2c_slave_task、不受 setup() 影響，

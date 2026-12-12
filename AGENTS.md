@@ -337,4 +337,6 @@ AI 子集尚不產生 TCS 指令。`tools/examples_src/` 是範例來源，以 `
 | 使用者操作說明 | [docs/操作說明書.md](docs/操作說明書.md) |
 | 疑難排解 | [docs/卡住了怎麼辦.md](docs/卡住了怎麼辦.md) |
 
+AMB82 直連（`src/Amb82Direct.h`、`Amb82Link.h`）：NVS `amb82`/`direct` 預設關，`set.html` 開啟後下次開機生效；UART2 RX32／TX26，解碼器 `VisionFrame.h` 必須與 i2cESP32 同名檔保持一致。開啟時 GPIO32／26 不可作一般腳位（`amb82_uart_conflict`），AMB82 積木不佔對上 I²C，從機版忽略主控轉送的 0x6A–0x6C。相關修改加跑 `wsl bash tools/check_amb82_direct.sh`。
+
 TCS34725 擴充積木：`tcs34725_lux/cct/color/is_color/gain/time`；共用對下 I2C，與對上角色互斥。曝光設定每支程式重設為 1x/24ms，設定建議放 setup；色名為估算。能力旗標 `tcs34725_extended`。驗證另跑 `wsl bash tools/check_i2c_sensors.sh`。

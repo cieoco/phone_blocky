@@ -80,3 +80,19 @@ run(`warningBlocks=[{type:'tcs34725_lux',isEnabled:()=>true,getFieldValue:()=>nu
 assert.match(run('warningBlocks[0].warning'),/更新韌體/);
 run('boardTcsExtended=true; updateI2cWarnings();');
 assert.equal(run('warningBlocks[0].warning'),null);
+// AMB82 direct UART: camera blocks stop claiming upstream I2C; GPIO32/26 become reserved.
+run('var cam = raw({command:"amb82_set_mode",mode:"color"}); var camRead = raw({command:"message_print",content:{command:"amb82_vision",field:"found"}});');
+assert.throws(()=>run('buildProgJson([new arduino_setupNode([oled,camRead])])'), /只能擇一/);
+run('boardAmb82Direct=true; boardAmb82Pins=[32,26];');
+assert.equal(value('inspectI2cProgram(buildProgJson([new arduino_setupNode([oled,cam,camRead])])).upstream'),false);
+for (const pinUse of ['{command:"analogWrite",pin:"26",value:9}','{command:"message_print",content:{command:"analogRead",pin:"32"}}']) {
+  assert.throws(()=>run(`buildProgJson([new arduino_setupNode([raw(${pinUse})])])`), /AMB82 直連已佔用 GPIO32／26/);
+}
+run('buildProgJson([new arduino_setupNode([raw({command:"analogWrite",pin:"25",value:9})])])');
+run(`var pinBlock = {type:'arduino_analogRead',isEnabled(){return true},getFieldValue:k=>k==='PIN'?'32':null,setWarningText(t){this.warning=t}};
+workspace={getAllBlocks:()=>[pinBlock]}; updateI2cWarnings();`);
+assert.match(run('pinBlock.warning'),/AMB82 直連/);
+run("boardAmb82Direct=false; boardAmb82Pins=[]; updateI2cWarnings();");
+assert.equal(run('pinBlock.warning'),null);
+assert.equal(run('inspectI2cProgram(buildProgJson([new arduino_setupNode([raw({command:"analogWrite",pin:"26",value:9})])])).amb82Uart'),undefined);
+console.log('AMB82 direct: upstream release, GPIO32/26 reservation and warnings: PASS');

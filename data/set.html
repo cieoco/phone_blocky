@@ -95,6 +95,47 @@
       <label>管理密碼 <input name="adminPassword" type="password" required></label>
       <button type="submit">儲存位址</button></form><p id="moduleAddressResult" role="status"></p>
   </section>
+  <section id="amb82DirectPanel" hidden>
+    <h2>AMB82 Mini 直連</h2>
+    <p>不經主控板，直接用 UART 接相機：AMB82 D21 → GPIO<span class="amb82Rx">32</span>，GPIO<span class="amb82Tx">26</span> → AMB82 D22，兩板 GND 相接（3.3 V 邏輯）。
+      開啟後這兩支腳只給相機用，類比讀取、類比寫入等積木要改用其他腳位。設定下次開機生效。</p>
+    <p id="amb82DirectState" role="status"></p>
+    <form id="amb82DirectForm">
+      <label><input type="checkbox" name="on" value="1"> 下次開機啟用 AMB82 直連</label>
+      <label>管理密碼 <input name="adminPassword" type="password" required></label>
+      <button type="submit">儲存</button>
+    </form>
+    <p id="amb82DirectResult" role="status"></p>
+  </section>
+  <script>
+    (async function setupAmb82Direct() {
+      const form = document.getElementById('amb82DirectForm');
+      async function refresh() {
+        const response = await fetch('/api/amb82-direct', {cache: 'no-store'});
+        if (!response.ok) return;
+        const state = await response.json();
+        form.elements.on.checked = state.stored === true;
+        document.querySelectorAll('.amb82Rx').forEach(e => e.textContent = state.rx);
+        document.querySelectorAll('.amb82Tx').forEach(e => e.textContent = state.tx);
+        let text = '目前' + (state.active ? '已啟用' : '未啟用') + '，下次開機' + (state.stored ? '啟用' : '不啟用');
+        if (state.active) text += state.frames ? '；已收到 ' + state.frames + ' 筆，最近一筆 ' + state.since_last_ms + ' ms 前' : '；尚未收到相機資料，請檢查 D21 接線與共地';
+        document.getElementById('amb82DirectState').textContent = text;
+        document.getElementById('amb82DirectPanel').hidden = false;
+      }
+      form.onsubmit = async event => {
+        event.preventDefault();
+        const body = new URLSearchParams();
+        body.set('on', form.elements.on.checked ? '1' : '0');
+        body.set('adminPassword', form.elements.adminPassword.value);
+        try {
+          const response = await fetch('/api/amb82-direct', {method: 'POST', body});
+          document.getElementById('amb82DirectResult').textContent = await response.text();
+          if (response.ok) { form.elements.adminPassword.value = ''; await refresh(); }
+        } catch { document.getElementById('amb82DirectResult').textContent = '連線中斷，請重新整理後確認'; }
+      };
+      try { await refresh(); setInterval(() => refresh().catch(() => {}), 3000); } catch { /* Competition firmware omits this endpoint. */ }
+    })();
+  </script>
   <script>
     (async function setupModuleAddress() {
       const form = document.getElementById('moduleAddressForm');

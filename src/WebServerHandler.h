@@ -514,6 +514,37 @@ public:
       r->send(200,"text/plain","位址已儲存，請重新上電後確認");
     });
 #endif
+#if !COMPETITION_COMPETITOR
+    // AMB82 直連開關（Amb82Direct.h）。只改 NVS，下次開機生效。
+    server.on("/api/amb82-direct", HTTP_GET, [](AsyncWebServerRequest *r) {
+      String json = String("{\"active\":") + (amb82direct::enabled() ? "true" : "false") +
+                    ",\"stored\":" + (amb82direct::stored() ? "true" : "false") +
+                    ",\"rx\":" + AMB82_UART_RX_PIN + ",\"tx\":" + AMB82_UART_TX_PIN +
+                    ",\"frames\":" + amb82direct::stats().frames +
+                    ",\"since_last_ms\":" +
+                    (amb82direct::stats().frames ? millis() - amb82direct::stats().lastFrameMs : 0) +
+                    "}";
+      AsyncWebServerResponse *response = r->beginResponse(200, "application/json", json);
+      response->addHeader("Cache-Control", "no-store");
+      r->send(response);
+    });
+    server.on("/api/amb82-direct", HTTP_POST, [this](AsyncWebServerRequest *r) {
+      if (!r->hasParam("adminPassword", true) ||
+          r->getParam("adminPassword", true)->value() != CONFIG_ADMIN_PASSWORD) {
+        r->send(403,"text/plain","管理密碼錯誤"); return;
+      }
+#if I2C_SLAVE_MODE
+      if (cmdProcessor.networkSettingsError() || cmdProcessor.accessoryProgramState()) {
+        r->send(409,"text/plain","請先停止程式與任務並交還配件"); return;
+      }
+#endif
+      String value = r->hasParam("on", true) ? r->getParam("on", true)->value() : "";
+      if (value != "0" && value != "1") { r->send(400,"text/plain","on 需為 0 或 1"); return; }
+      if (!amb82direct::save(value == "1")) { r->send(500,"text/plain","儲存或讀回失敗"); return; }
+      r->send(200,"text/plain", value == "1" ?
+              "已開啟，請重新上電；之後 GPIO32/26 專供 AMB82 使用" : "已關閉，請重新上電");
+    });
+#endif
     server.on("/api/accessory-owner", HTTP_GET,
               [this](AsyncWebServerRequest *r) {
                 AsyncWebServerResponse *response =

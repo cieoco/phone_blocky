@@ -104,6 +104,9 @@ class AlignmentTests(unittest.TestCase):
                 self.assertEqual(motor['enc_'+phase.lower()], int(constants[f'ENCODER_M{motor["id"]}_PIN_{phase}']))
         for key, suffix in {'lego_button':'LEGO_BUTTON','ultrasonic_trig':'ULTRASONIC_TRIG','ultrasonic_echo':'ULTRASONIC_ECHO','digital_input':'DIGITAL_INPUT','analog_input':'ANALOG_INPUT'}.items():
             self.assertEqual(hw['user_pins'][key], int(constants[f'USER_{suffix}_PIN']))
+        self.assertEqual(hw['amb82_direct_uart']['rx'], int(constants['AMB82_UART_RX_PIN']))
+        self.assertEqual(hw['amb82_direct_uart']['tx'], int(constants['AMB82_UART_TX_PIN']))
+        self.assertFalse(hw['amb82_direct_uart']['default_enabled'])
         motor_header = (ROOT/'lib/AFMotor/src/AFMotor.h').read_text(encoding='utf-8')
         channels = [int(x) for x in re.findall(r'#define PWM\d_CHANNEL (\d+)', motor_header)]
         self.assertEqual(hw['pwm']['motor_channels'], channels)

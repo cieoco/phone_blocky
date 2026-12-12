@@ -10,6 +10,11 @@ let boardVisionSupport = false;
 let boardObjectSupport = false;
 let boardTagSupport = false;
 let boardModeSupport = false;
+// AMB82 直連（韌體 capabilities.amb82_direct）：相機改走 UART2，積木不再佔對上 I2C，
+// 但 UART 的兩支腳不能給一般積木用。
+let boardAmb82Direct = false;
+let boardAmb82Pins = [];
+const AMB82_UART_CONFLICT_TEXT = () => `AMB82 直連已佔用 GPIO${boardAmb82Pins.join('／')}，請把這個積木改用其他腳位，或到設定頁關閉直連`;
 let boardRgbSupport = false;
 let boardTcsExtended = false;
 let boardI2cRole = 'unknown';
@@ -19,12 +24,13 @@ function inspectI2cProgram(value, state = {oled:false, tcs:false, upstream:false
   if (Array.isArray(value)) { value.forEach(v => inspectI2cProgram(v, state)); return state; }
   if ((value.command || '').startsWith('oled_')) state.oled = true;
   if ((value.command || '').startsWith('tcs34725_')) { state.tcs = true; if (value.command === 'tcs34725_rgb') state.rgb = true; if (value.command !== 'tcs34725_read') state.tcsExtended = true; }
-  if (value.command === 'amb82_set_mode') { state.modeSwitch = true; state.upstream = true; }
+  if (value.command === 'amb82_set_mode') { state.modeSwitch = true; if (!boardAmb82Direct) state.upstream = true; }
   if ((value.command === 'amb82_vision' && String(value.field).startsWith('obj')) ||
       (value.command === 'amb82_set_mode' && value.mode === 'objects')) state.objects = true;
-  if (value.command === 'amb82_vision') { state.vision = true; state.upstream = true; if (String(value.field).startsWith('tag')) state.tag = true; }
+  if (value.command === 'amb82_vision') { state.vision = true; if (!boardAmb82Direct) state.upstream = true; if (String(value.field).startsWith('tag')) state.tag = true; }
   if ((value.command || '').startsWith('blockly_func_') || (value.functions || []).length) state.upstream = true;
   for (const key of ['pin','trigPin','echoPin']) if ([21,22].includes(Number(value[key]))) state.gpio = true;
+  for (const key of ['pin','trigPin','echoPin']) if (value[key] !== undefined && boardAmb82Pins.includes(Number(value[key]))) state.amb82Uart = true;
   Object.values(value).forEach(v => inspectI2cProgram(v, state));
   return state;
 }
@@ -33,7 +39,8 @@ function updateI2cWarnings() {
   const blocks = workspace.getAllBlocks(false);
   const enabled = b => !(b.isEnabled && !b.isEnabled()) && !(b.getInheritedDisabled && b.getInheritedDisabled());
   const peripherals = blocks.filter(b => enabled(b) && (b.type.startsWith('oled_') || b.type.startsWith('tcs34725_')));
-  const conflicts = blocks.filter(b => enabled(b) && (b.type === 'amb82_vision' || b.type === 'amb82_apriltag' || b.type === 'amb82_objects' || b.type === 'amb82_set_mode' || b.type.startsWith('blockly_func_') ||
+  const camera = b => !boardAmb82Direct && (b.type === 'amb82_vision' || b.type === 'amb82_apriltag' || b.type === 'amb82_objects' || b.type === 'amb82_set_mode');
+  const conflicts = blocks.filter(b => enabled(b) && (camera(b) || b.type.startsWith('blockly_func_') ||
     ['PIN','TRIG','ECHO'].some(k => [21,22].includes(Number(b.getFieldValue(k))))));
   for (const b of blocks) {
     let warning = null;
@@ -41,6 +48,10 @@ function updateI2cWarnings() {
     else if (peripherals.includes(b)) warning = (b.type.startsWith('tcs34725_') ? (!boardTcsSupport || (b.type === 'tcs34725_rgb' && !boardRgbSupport) || (b.type !== 'tcs34725_read' && !boardTcsExtended)) : !boardOledSupport) ? '尚未確認板子支援此 I2C 周邊：請連線並更新韌體' :
       (boardI2cRole === 'upstream' ? '執行將停用對上 I2C，改為對下周邊；請先移除上層主控接線' : null);
     b.setWarningText(warning, 'i2c-role');
+    const uart = enabled(b) && ['PIN','TRIG','ECHO'].some(k => { try { return boardAmb82Pins.includes(Number(b.getFieldValue(k))); } catch (e) { return false; } });
+    // 只在狀態變化時呼叫，避免清掉同一積木其他 id 的警告。
+    if (uart || b.amb82UartWarning) b.setWarningText(uart ? AMB82_UART_CONFLICT_TEXT() : null, 'amb82-uart');
+    b.amb82UartWarning = uart;
   }
 }
 let lastAppendTime = 0;
@@ -311,6 +322,7 @@ function initWebSocket() {
   boardOledSupport = false;
   boardTcsSupport = false; boardRgbSupport = false; boardTcsExtended = false;
   boardVisionSupport = false; boardObjectSupport = false; boardTagSupport = false; boardModeSupport = false;
+  boardAmb82Direct = false; boardAmb82Pins = [];
   boardI2cRole = 'unknown';
   socket.onopen = () => {
     appendSensorOutput("WebSocket 已連線");
@@ -335,6 +347,8 @@ function initWebSocket() {
         boardObjectSupport = data.amb82_objects === true;
         boardTagSupport = data.amb82_apriltag === true;
         boardModeSupport = data.amb82_mode_switch === true;
+        boardAmb82Direct = data.amb82_direct === true;
+        boardAmb82Pins = boardAmb82Direct ? [data.amb82_rx_pin, data.amb82_tx_pin].filter(Number.isInteger) : [];
         boardRgbSupport = data.tcs34725_rgb === true;
         boardTcsExtended = data.tcs34725_extended === true;
         boardI2cRole = data.i2c_role || 'unknown';
@@ -361,7 +375,7 @@ function initWebSocket() {
   };
 
   socket.onclose = () => {
-    if (ws === socket) { ws = null; boardVisionSupport = false; boardObjectSupport = false; boardTagSupport = false; boardModeSupport = false; boardTcsSupport = false; boardRgbSupport = false; boardTcsExtended = false; boardOledSupport = false; boardI2cRole = 'unknown'; updateI2cWarnings(); }
+    if (ws === socket) { ws = null; boardAmb82Direct = false; boardAmb82Pins = []; boardVisionSupport = false; boardObjectSupport = false; boardTagSupport = false; boardModeSupport = false; boardTcsSupport = false; boardRgbSupport = false; boardTcsExtended = false; boardOledSupport = false; boardI2cRole = 'unknown'; updateI2cWarnings(); }
     appendSensorOutput("連線關閉，2 秒後重連");
     if (wsReconnectEnabled && !wsReconnectTimer) {
       wsReconnectTimer = setTimeout(initWebSocket, WS_RECONNECT_DELAY_MS);
@@ -480,7 +494,8 @@ function buildProgJson(irNodes, ws = null) {
   }
   const resources = inspectI2cProgram(json);
   if (((resources.oled || resources.tcs) && (json.phaseKit || resources.upstream || resources.gpio)) ||
-      (resources.vision && resources.gpio)) throw new Error(I2C_CONFLICT_TEXT);
+      (resources.vision && resources.gpio && !boardAmb82Direct)) throw new Error(I2C_CONFLICT_TEXT);
+  if (resources.amb82Uart) throw new Error(AMB82_UART_CONFLICT_TEXT());
   return json;
 }
 
@@ -488,6 +503,7 @@ function buildProgJson(irNodes, ws = null) {
 const FIRMWARE_ERROR_TEXT = {
   phase_slot_reserved: "雙階段配件功能請使用 0～7，每個編號宣告一次",
   i2c_role_conflict: I2C_CONFLICT_TEXT,
+  amb82_uart_conflict: 'AMB82 直連已佔用 GPIO32／26，請改用其他腳位，或到設定頁關閉直連',
   tcs34725_read_failed: '顏色感測器讀取失敗（-1），請檢查 0x29 模組的供電與 SDA21／SCL22 接線；系統會自動重試',
   oled_not_found: 'OLED 初始化或通訊失敗，請檢查接線及 0x3C／0x3D 位址後重新執行',
   nesting_too_deep: `積木巢狀太深（最多 ${MAX_BLOCK_DEPTH} 層）`,
@@ -594,7 +610,7 @@ function runBlocklyCode() {
     warnStrayBlocks(irNodes);
 
     if (ws && ws.readyState === WebSocket.OPEN) {
-      if (inspectI2cProgram(payload).vision && !boardVisionSupport) throw new Error('AMB82 積木需要支援視覺輸入的 esp32dev_i2c 韌體');
+      if (inspectI2cProgram(payload).vision && !boardVisionSupport) throw new Error('AMB82 積木需要 esp32dev_i2c 韌體（經主控轉送），或在設定頁開啟 AMB82 直連後重新上電');
       if (inspectI2cProgram(payload).objects && !boardObjectSupport) throw new Error('請更新 Blockly I²C 韌體以使用物件辨識');
       if (inspectI2cProgram(payload).tag && !boardTagSupport) throw new Error('請更新 Blockly I²C 韌體以讀取 AprilTag');
       if (inspectI2cProgram(payload).modeSwitch && !boardModeSupport) throw new Error('請更新 Blockly I²C 韌體以切換 AMB82 模式');
@@ -655,7 +671,7 @@ function buildProgPayload() {
 async function saveFile() {
   try {
     const payload = buildProgPayload();
-    if (inspectI2cProgram(payload.json).vision && !boardVisionSupport) throw new Error('AMB82 積木需要支援視覺輸入的 esp32dev_i2c 韌體');
+    if (inspectI2cProgram(payload.json).vision && !boardVisionSupport) throw new Error('AMB82 積木需要 esp32dev_i2c 韌體（經主控轉送），或在設定頁開啟 AMB82 直連後重新上電');
     if (inspectI2cProgram(payload.json).objects && !boardObjectSupport) throw new Error('請更新 Blockly I²C 韌體以使用物件辨識');
     if (inspectI2cProgram(payload.json).tag && !boardTagSupport) throw new Error('請更新 Blockly I²C 韌體以讀取 AprilTag');
     if (inspectI2cProgram(payload.json).modeSwitch && !boardModeSupport) throw new Error('請更新 Blockly I²C 韌體以切換 AMB82 模式');

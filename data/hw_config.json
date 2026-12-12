@@ -97,5 +97,12 @@
         "c"
       ]
     }
+  },
+  "amb82_direct_uart": {
+    "rx": 32,
+    "tx": 26,
+    "baud": 115200,
+    "default_enabled": false,
+    "note": "set.html 開啟後下次開機生效；開啟時 GPIO32/26 不可作一般腳位"
   }
 }
