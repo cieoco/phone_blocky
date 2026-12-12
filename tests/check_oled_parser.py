@@ -47,7 +47,7 @@ int parseIntOrString(JsonVariantConst v, int fallback) {
 namespace amb82direct {
 bool on = false;
 inline bool enabled() { return on; }
-inline bool ownsPin(int pin) { return on && (pin == 32 || pin == 26); }
+inline bool uartPin(int pin) { return pin == 32 || pin == 26; }
 }
 ''' + resources + '\nbool parseOled(JsonObjectConst jsonObj, BlocklyCommand &cmd) {\n' + r'''
 const char *commandStr = jsonObj["command"] | "";
@@ -102,6 +102,9 @@ int main() {
     amb82direct::on = false;
     assert(!deserializeJson(pins, R"({"loop":[{"command":"analogWrite","pin":26,"value":9}]})"));
     assert(!usesAmb82UartPin(pins.as<JsonVariantConst>()));
+    assert(usesAmb82UartPin(pins.as<JsonVariantConst>(),true));
+    assert(!deserializeJson(pins, R"({"procedures":[{"body":[{"command":"analogRead","pin":"32"}]}]})"));
+    assert(usesAmb82UartPin(pins.as<JsonVariantConst>(),true));
     assert(downstreamResourceConflict(mixed.as<JsonVariantConst>()));
   }
   for (const char *channel : {"r","g","b","c"}) {

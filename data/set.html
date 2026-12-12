@@ -95,45 +95,100 @@
       <label>管理密碼 <input name="adminPassword" type="password" required></label>
       <button type="submit">儲存位址</button></form><p id="moduleAddressResult" role="status"></p>
   </section>
+  <style>
+    #amb82DirectPanel {text-align:left; line-height:1.55; margin:2rem 0;}
+    #amb82DirectPanel h2 {font-size:1.35rem; margin-bottom:.5rem;}
+    #amb82DirectPanel select {display:block; width:100%; padding:.65rem; font:inherit;}
+    #amb82DirectForm {gap:.75rem;}
+    #amb82DirectForm > div {background:#edf3ff; padding:.8rem; border-radius:10px;}
+    #amb82DirectForm p {margin:0;}
+    #amb82DirectForm div p {font-weight:600; margin-bottom:.35rem;}
+    #amb82DirectForm strong {color:#922f21;}
+  </style>
   <section id="amb82DirectPanel" hidden>
-    <h2>AMB82 Mini 直連</h2>
-    <p>不經主控板，直接用 UART 接相機：AMB82 D21 → GPIO<span class="amb82Rx">32</span>，GPIO<span class="amb82Tx">26</span> → AMB82 D22，兩板 GND 相接（3.3 V 邏輯）。
-      開啟後這兩支腳只給相機用，類比讀取、類比寫入等積木要改用其他腳位。設定下次開機生效。</p>
+    <h2>AMB82 Mini 辨識來源</h2>
     <p id="amb82DirectState" role="status"></p>
     <form id="amb82DirectForm">
-      <label><input type="checkbox" name="on" value="1"> 下次開機啟用 AMB82 直連</label>
+      <label>下次開機使用
+        <select name="on">
+          <option value="0">主控轉送（多板共用）</option>
+          <option value="1">UART 直連（單板使用）</option>
+        </select>
+      </label>
+      <div id="ambRelay">
+        <p>相機 ↔ 主控 ↔ 多塊 Blockly</p>
+        AMB82 D21 → 主控 GPIO34<br>主控 GPIO25 → AMB82 D22<br>
+        主控與 Blockly 共接 I²C SDA、SCL。由主控指定讀取板和一塊模式控制板。
+      </div>
+      <div id="ambOff" hidden>此韌體關閉直連後不接收相機資料。多板共用請使用 I²C 從機版。</div>
+      <div id="ambDirect" hidden>
+        <p>相機 ↔ 單塊 Blockly</p>
+        AMB82 D21 → Blockly GPIO<span id="ambRx">32</span><br>
+        Blockly GPIO<span id="ambTx">26</span> → AMB82 D22<br>
+        兩腳由相機專用。此板不接收主控轉送的辨識結果，主控也無法透過此板管理相機。
+      </div>
+      <p><strong>先斷電再改線，全部共地，使用 3.3 V 邏輯。D22 只能接一個 TX，禁止同時接主控和 Blockly。</strong></p>
       <label>管理密碼 <input name="adminPassword" type="password" required></label>
-      <button type="submit">儲存</button>
+      <button type="submit">儲存來源</button>
     </form>
     <p id="amb82DirectResult" role="status"></p>
   </section>
   <script>
     (async function setupAmb82Direct() {
-      const form = document.getElementById('amb82DirectForm');
+      const el = id => document.getElementById(id);
+      const form = el('amb82DirectForm'), choice = form.elements.on;
+      let dirty = false, relay = false, busy = false, saving = false;
+      function diagram() {
+        el('ambRelay').hidden = choice.value !== '0' || !relay;
+        el('ambOff').hidden = choice.value !== '0' || relay;
+        el('ambDirect').hidden = choice.value !== '1';
+      }
+      choice.onchange = () => { dirty = true; diagram(); };
       async function refresh() {
-        const response = await fetch('/api/amb82-direct', {cache: 'no-store'});
-        if (!response.ok) return;
-        const state = await response.json();
-        form.elements.on.checked = state.stored === true;
-        document.querySelectorAll('.amb82Rx').forEach(e => e.textContent = state.rx);
-        document.querySelectorAll('.amb82Tx').forEach(e => e.textContent = state.tx);
-        let text = '目前' + (state.active ? '已啟用' : '未啟用') + '，下次開機' + (state.stored ? '啟用' : '不啟用');
-        if (state.active) text += state.frames ? '；已收到 ' + state.frames + ' 筆，最近一筆 ' + state.since_last_ms + ' ms 前' : '；尚未收到相機資料，請檢查 D21 接線與共地';
-        document.getElementById('amb82DirectState').textContent = text;
-        document.getElementById('amb82DirectPanel').hidden = false;
+        if (busy || saving || document.hidden) return;
+        busy = true;
+        try {
+          const response = await fetch('/api/amb82-direct', {cache:'no-store',signal:AbortSignal.timeout(4000)});
+          if (response.status === 404) return;
+          if (!response.ok) throw Error();
+          const state = await response.json();
+          if (saving) return;
+          relay = state.relay === true;
+          choice.options[0].textContent = relay ? '主控轉送（多板共用）' : '關閉相機';
+          if (!dirty) choice.value = state.stored ? '1' : '0';
+          diagram();
+          el('ambRx').textContent = state.rx;
+          el('ambTx').textContent = state.tx;
+          const source = direct => direct ? 'UART 直連' : relay ? '主控轉送' : '關閉相機';
+          let text = '目前使用' + source(state.active);
+          if (state.active) text += ' · ' + ({
+            uart_error:'UART 初始化失敗，請檢查腳位並重新上電',
+            task_error:'接收任務啟動失敗，請重新上電並檢查可用記憶體',
+            waiting:'尚未收到有效資料，請檢查相機供電、D21 與共地',
+            stale:'資料已逾時，請檢查相機與接線',
+            live:'已收到 ' + state.frames + ' 筆有效資料'
+          }[state.health] || '狀態未知');
+          if (state.active && state.frames) text += '，最近一筆 ' + state.since_last_ms + ' ms 前';
+          if (state.active !== state.stored) text += '。重新上電後改為' + source(state.stored);
+          el('amb82DirectState').textContent = text;
+          el('amb82DirectPanel').hidden = false;
+        } catch { el('amb82DirectState').textContent = '無法讀取板子狀態，請確認連線'; }
+        finally { busy = false; }
       }
       form.onsubmit = async event => {
         event.preventDefault();
-        const body = new URLSearchParams();
-        body.set('on', form.elements.on.checked ? '1' : '0');
-        body.set('adminPassword', form.elements.adminPassword.value);
+        if (saving) return;
+        const body = new URLSearchParams(new FormData(form));
+        saving = choice.disabled = true;
         try {
-          const response = await fetch('/api/amb82-direct', {method: 'POST', body});
-          document.getElementById('amb82DirectResult').textContent = await response.text();
-          if (response.ok) { form.elements.adminPassword.value = ''; await refresh(); }
-        } catch { document.getElementById('amb82DirectResult').textContent = '連線中斷，請重新整理後確認'; }
+          const response = await fetch('/api/amb82-direct', {method:'POST', body,signal:AbortSignal.timeout(8000)});
+          el('amb82DirectResult').textContent = await response.text();
+          if (response.ok) { form.elements.adminPassword.value = ''; dirty = false; }
+        } catch { el('amb82DirectResult').textContent = '連線中斷，請重新整理後確認'; }
+        finally { saving = choice.disabled = false; await refresh(); }
       };
-      try { await refresh(); setInterval(() => refresh().catch(() => {}), 3000); } catch { /* Competition firmware omits this endpoint. */ }
+      await refresh();
+      if (!el('amb82DirectPanel').hidden) setInterval(refresh, 3000);
     })();
   </script>
   <script>

@@ -50,6 +50,24 @@ public:
     return found;
   }
 
+  // 空存檔可啟用直連，讀取錯誤則拒絕切換。
+  static bool readForPinCheck(String &json) {
+    std::lock_guard<std::recursive_mutex> lock(storeMutex());
+    if (!migrateLegacyIfNeeded()) return false;
+    nvs_handle_t h;
+    esp_err_t err = partitionReady() ? nvs_open_from_partition(PARTITION, NAMESPACE, NVS_READONLY, &h)
+                                      : nvs_open(NAMESPACE, NVS_READONLY, &h);
+    if (err != ESP_OK) return false;
+    size_t len = 0;
+    err = nvs_get_blob(h, KEY_JSON, nullptr, &len);
+    nvs_close(h);
+    json = "";
+    if (err == ESP_ERR_NVS_NOT_FOUND) return true;
+    if (err != ESP_OK || !len) return false;
+    json = getBlob(KEY_JSON);
+    return json.length() == len;
+  }
+
   static bool hasXml() {
     if (!migrateLegacyIfNeeded()) return false;
     Preferences prefs;

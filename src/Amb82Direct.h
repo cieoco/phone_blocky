@@ -19,8 +19,20 @@ inline bool &activeFlag() {
   return on;
 }
 inline bool enabled() { return activeFlag(); }
-inline bool ownsPin(int pin) {
-  return enabled() && (pin == AMB82_UART_RX_PIN || pin == AMB82_UART_TX_PIN);
+inline bool uartPin(int pin) { return pin == AMB82_UART_RX_PIN || pin == AMB82_UART_TX_PIN; }
+inline bool ownsPin(int pin) { return enabled() && uartPin(pin); }
+
+// 保留直連選擇與腳位，即使初始化錯誤也不能自行切回別台相機。
+enum class Startup { Off, UartError, TaskError, Ready };
+inline Startup &startup() { static Startup state = Startup::Off; return state; }
+inline bool ready() { return startup() == Startup::Ready; }
+inline const char *health(uint32_t frames, uint32_t age) {
+  switch (startup()) {
+    case Startup::Off: return "off";
+    case Startup::UartError: return "uart_error";
+    case Startup::TaskError: return "task_error";
+    default: return !frames ? "waiting" : age >= 350 ? "stale" : "live";
+  }
 }
 
 inline bool stored() {
@@ -86,9 +98,16 @@ inline bool begin(Sink receiver) {
   activeFlag() = stored();
   if (!activeFlag()) return false;
   sink() = receiver;
-  Serial2.setRxBufferSize(512);
+  startup() = Startup::UartError;
+  if (Serial2.setRxBufferSize(512) < 512) return false;
   Serial2.begin(115200, SERIAL_8N1, AMB82_UART_RX_PIN, AMB82_UART_TX_PIN);
-  xTaskCreatePinnedToCore(rxTask, "AMB82Rx", 3072, nullptr, 1, nullptr, 0);
+  if (!Serial2) return false;
+  if (xTaskCreatePinnedToCore(rxTask, "AMB82Rx", 3072, nullptr, 1, nullptr, 0) != pdPASS) {
+    Serial2.end();
+    startup() = Startup::TaskError;
+    return false;
+  }
+  startup() = Startup::Ready;
   return true;
 }
 
@@ -98,7 +117,7 @@ inline amb82link::ModeThrottle &modeThrottle() {
 }
 // 只在 jsonTask（直譯器）呼叫。
 inline void requestMode(uint8_t mode) {
-  if (!enabled() || !modeThrottle().shouldSend(mode, millis())) return;
+  if (!ready() || !modeThrottle().shouldSend(mode, millis())) return;
   const char *line = amb82link::modeLine(mode);
   Serial2.write(reinterpret_cast<const uint8_t *>(line), strlen(line));
   stats().modeCommands = stats().modeCommands + 1;

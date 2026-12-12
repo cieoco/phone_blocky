@@ -373,6 +373,12 @@ void WebServerHandler::handleProgramPost(AsyncWebServerRequest *request,
     cmdProcessor.lastParseError = nullptr;
     DeserializationError execErr = deserializeJson(executable, progJsonStr);
     const bool tooLarge = execErr == DeserializationError::NoMemory || executable.overflowed();
+#if !COMPETITION_COMPETITOR
+    if (!execErr && !tooLarge && amb82direct::stored() &&
+        CommandProcessor::usesAmb82UartPin(executable.as<JsonVariantConst>(), true)) {
+      parseErr = "amb82_uart_conflict";
+    } else
+#endif
     if (execErr || tooLarge ||
         !cmdProcessor.parseProgramDoc(executable, parsedSetup, parsedLoop, parsedProcedures)) {
       // 執行時同樣用 16 KB 文件解析，超過代表即使存下來也跑不動

@@ -517,12 +517,19 @@ public:
 #if !COMPETITION_COMPETITOR
     // AMB82 直連開關（Amb82Direct.h）。只改 NVS，下次開機生效。
     server.on("/api/amb82-direct", HTTP_GET, [](AsyncWebServerRequest *r) {
-      String json = String("{\"active\":") + (amb82direct::enabled() ? "true" : "false") +
+      const uint32_t frames = amb82direct::stats().frames;
+      const uint32_t last = amb82direct::stats().lastFrameMs;
+      const uint32_t age = frames ? millis() - last : 0;
+#if I2C_SLAVE_MODE
+      String json = String("{\"relay\":true") +
+#else
+      String json = String("{\"relay\":false") +
+#endif
+                    ",\"health\":\"" + amb82direct::health(frames, age) + "\"" +
+                    ",\"active\":" + (amb82direct::enabled() ? "true" : "false") +
                     ",\"stored\":" + (amb82direct::stored() ? "true" : "false") +
                     ",\"rx\":" + AMB82_UART_RX_PIN + ",\"tx\":" + AMB82_UART_TX_PIN +
-                    ",\"frames\":" + amb82direct::stats().frames +
-                    ",\"since_last_ms\":" +
-                    (amb82direct::stats().frames ? millis() - amb82direct::stats().lastFrameMs : 0) +
+                    ",\"frames\":" + frames + ",\"since_last_ms\":" + age +
                     "}";
       AsyncWebServerResponse *response = r->beginResponse(200, "application/json", json);
       response->addHeader("Cache-Control", "no-store");
@@ -540,6 +547,24 @@ public:
 #endif
       String value = r->hasParam("on", true) ? r->getParam("on", true)->value() : "";
       if (value != "0" && value != "1") { r->send(400,"text/plain","on 需為 0 或 1"); return; }
+      if (value == "1") {
+        if (cmdProcessor.accessoryProgramState()) {
+          r->send(409,"text/plain","請先停止程式或解除待命"); return;
+        }
+        String saved;
+        if (!ProgramStore::readForPinCheck(saved)) {
+          r->send(503,"text/plain","無法讀取板上存檔，設定未變更"); return;
+        }
+        if (saved.length()) {
+          DynamicJsonDocument doc(16384);
+          if (deserializeJson(doc, saved) || !doc["setup"].is<JsonArray>() || !doc["loop"].is<JsonArray>()) {
+            r->send(409,"text/plain","無法檢查板上存檔，請確認程式後重新儲存"); return;
+          }
+          if (CommandProcessor::usesAmb82UartPin(doc.as<JsonVariantConst>(), true)) {
+            r->send(409,"text/plain","板上程式占用 GPIO32 或 26，請修改積木並重新存檔後再啟用直連"); return;
+          }
+        }
+      }
       if (!amb82direct::save(value == "1")) { r->send(500,"text/plain","儲存或讀回失敗"); return; }
       r->send(200,"text/plain", value == "1" ?
               "已開啟，請重新上電；之後 GPIO32/26 專供 AMB82 使用" : "已關閉，請重新上電");

@@ -293,7 +293,10 @@ void serialTask(void *pvParameters) {
                                     : line.substring(comma2 + 1, comma3));
           String param2 = (comma3 == -1) ? "" : line.substring(comma3 + 1);
 
-          if (type == "D") {
+          if (amb82direct::ownsPin(param1.toInt()) ||
+              (type == "US" && amb82direct::ownsPin(param2.toInt()))) {
+            Serial.println("amb82_uart_conflict");
+          } else if (type == "D") {
             int pin = param1.toInt();
             pinMode(pin, INPUT);
             int val = digitalRead(pin);
@@ -377,7 +380,8 @@ void setup() {
     Serial.printf("[AMB82] 直連已啟用：UART2 RX=GPIO%d TX=GPIO%d 115200 8N1\n",
                   AMB82_UART_RX_PIN, AMB82_UART_TX_PIN);
   } else {
-    Serial.println("[AMB82] 直連未啟用（可在 set.html 開啟，下次開機生效）");
+    if (amb82direct::enabled()) Serial.printf("[AMB82] 直連初始化失敗 %s\n", amb82direct::health(0,0));
+    else Serial.println("[AMB82] 直連未啟用（可在 set.html 開啟，下次開機生效）");
   }
 #endif
 

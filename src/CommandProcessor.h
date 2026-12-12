@@ -1158,9 +1158,9 @@ private:
     resp["type"] = "capabilities";
     resp["oled_ssd1306_128x32"] = true;
 #if I2C_SLAVE_MODE
-    const bool vision = true;
+    const bool vision = !amb82direct::enabled() || amb82direct::ready();
 #else
-    const bool vision = amb82direct::enabled();
+    const bool vision = amb82direct::ready();
 #endif
     resp["amb82_vision"] = vision;
     resp["amb82_apriltag"] = vision;
@@ -1434,6 +1434,7 @@ public:
   }
   // AMB82 直連 UART 收到的觀測（AMB82Rx 任務呼叫）。
   void receiveDirectVision(const uint8_t *frame, int length) {
+    if (!amb82direct::enabled()) return;
     portENTER_CRITICAL(&visionMux);
     vision.receive(frame, length, millis());
     portEXIT_CRITICAL(&visionMux);
@@ -2808,17 +2809,17 @@ public:
 
   // 解析整份 PROG（setup / loop / 選用的 procedures），不碰執行中的資料；存檔驗證也用它。
   // procedures: [{"name":"…","params":["變數ID",…],"body":[…]}]
-  static bool programUsesDownstreamI2c(JsonVariantConst v, bool visionOnly = false) {
+  static bool programUsesDownstreamI2c(JsonVariantConst v, bool visionOnly = false, bool includeDirect = false) {
     if (v.is<JsonObjectConst>()) {
       const char *c = v["command"] | "";
       // 直連時 AMB82 走 UART2，不再需要對上 I2C（21/22）。
-      if (visionOnly ? (!amb82direct::enabled() &&
+      if (visionOnly ? ((includeDirect || !amb82direct::enabled()) &&
                         (strcmp(c, "amb82_vision") == 0 || strcmp(c, "amb82_set_mode") == 0)) :
           (strncmp(c, "oled_", 5) == 0 || strncmp(c, "tcs34725_", 9) == 0)) return true;
       for (JsonPairConst p : v.as<JsonObjectConst>())
-        if (programUsesDownstreamI2c(p.value(), visionOnly)) return true;
+        if (programUsesDownstreamI2c(p.value(), visionOnly, includeDirect)) return true;
     } else if (v.is<JsonArrayConst>()) {
-      for (JsonVariantConst x : v.as<JsonArrayConst>()) if (programUsesDownstreamI2c(x, visionOnly)) return true;
+      for (JsonVariantConst x : v.as<JsonArrayConst>()) if (programUsesDownstreamI2c(x, visionOnly, includeDirect)) return true;
     }
     return false;
   }
@@ -2845,15 +2846,16 @@ public:
   }
 
   // 開啟 AMB82 直連後，UART2 的兩支腳不能再被一般 GPIO／感測器積木使用。
-  static bool usesAmb82UartPin(JsonVariantConst v) {
+  static bool usesAmb82UartPin(JsonVariantConst v, bool direct = amb82direct::enabled()) {
+    if (!direct) return false;
     if (v.is<JsonObjectConst>()) {
       for (const char *key : {"pin", "trigPin", "echoPin"}) {
-        if (!v[key].isNull() && amb82direct::ownsPin(v[key].as<int>())) return true;
+        if (!v[key].isNull() && amb82direct::uartPin(parseIntOrString(v[key], -1))) return true;
       }
       for (JsonPairConst p : v.as<JsonObjectConst>())
-        if (usesAmb82UartPin(p.value())) return true;
+        if (usesAmb82UartPin(p.value(), true)) return true;
     } else if (v.is<JsonArrayConst>()) {
-      for (JsonVariantConst x : v.as<JsonArrayConst>()) if (usesAmb82UartPin(x)) return true;
+      for (JsonVariantConst x : v.as<JsonArrayConst>()) if (usesAmb82UartPin(x, true)) return true;
     }
     return false;
   }
@@ -2894,6 +2896,17 @@ public:
     if ((programUsesDownstreamI2c(program) && downstreamResourceConflict(program)) ||
         (programUsesDownstreamI2c(program, true) && downstreamResourceConflict(program, true))) {
       lastParseError = "i2c_role_conflict";
+      return false;
+    }
+#if !I2C_SLAVE_MODE
+    if (programUsesDownstreamI2c(program, true)) {
+      lastParseError = "amb82_unavailable";
+      return false;
+    }
+#endif
+    if (amb82direct::enabled() && !amb82direct::ready() &&
+        programUsesDownstreamI2c(program, true, true)) {
+      lastParseError = "amb82_unavailable";
       return false;
     }
     if (usesAmb82UartPin(program)) {
