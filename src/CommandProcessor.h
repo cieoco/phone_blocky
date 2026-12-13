@@ -2833,7 +2833,8 @@ public:
           (v["functions"].is<JsonArrayConst>() && v["functions"].size()))) return true;
       for (const char *key : {"pin", "trigPin", "echoPin"}) {
         if (!v[key].isNull()) {
-          int pin = v[key].as<int>();
+          // 腳位可能以字串 "21" 傳入；as<int>() 會讀成 0 而漏判。
+          int pin = parseIntOrString(v[key], -1);
           if (pin == I2C_SLAVE_SDA_PIN || pin == I2C_SLAVE_SCL_PIN) return true;
         }
       }

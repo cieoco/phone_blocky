@@ -548,9 +548,12 @@ public:
       String value = r->hasParam("on", true) ? r->getParam("on", true)->value() : "";
       if (value != "0" && value != "1") { r->send(400,"text/plain","on 需為 0 或 1"); return; }
       if (value == "1") {
+#if !I2C_SLAVE_MODE
+        // 從機版已在上方一併檢查程式與配件狀態，這裡只補桌上版。
         if (cmdProcessor.accessoryProgramState()) {
           r->send(409,"text/plain","請先停止程式或解除待命"); return;
         }
+#endif
         String saved;
         if (!ProgramStore::readForPinCheck(saved)) {
           r->send(503,"text/plain","無法讀取板上存檔，設定未變更"); return;
