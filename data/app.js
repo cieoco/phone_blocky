@@ -6,7 +6,7 @@ var workspace;
 var ws;
 let boardOledSupport = false;
 let boardTcsSupport = false;
-let boardVisionSupport = false;
+let boardVisionSupport = false, boardColorFreshSupport = false;
 let boardObjectSupport = false;
 let boardTagSupport = false;
 let boardModeSupport = false;
@@ -25,6 +25,7 @@ function inspectI2cProgram(value, state = {oled:false, tcs:false, upstream:false
   if (Array.isArray(value)) { value.forEach(v => inspectI2cProgram(v, state)); return state; }
   if ((value.command || '').startsWith('oled_')) state.oled = true;
   if ((value.command || '').startsWith('tcs34725_')) { state.tcs = true; if (value.command === 'tcs34725_rgb') state.rgb = true; if (value.command !== 'tcs34725_read') state.tcsExtended = true; }
+  if (value.command === 'amb82_vision' && value.field === 'colorFresh') state.colorFresh = true;
   if (value.command === 'amb82_set_mode') { state.modeSwitch = true; if (!boardAmb82Direct) state.upstream = true; }
   if ((value.command === 'amb82_vision' && String(value.field).startsWith('obj')) ||
       (value.command === 'amb82_set_mode' && value.mode === 'objects')) state.objects = true;
@@ -322,7 +323,7 @@ function initWebSocket() {
 
   boardOledSupport = false;
   boardTcsSupport = false; boardRgbSupport = false; boardTcsExtended = false;
-  boardVisionSupport = false; boardObjectSupport = false; boardTagSupport = false; boardModeSupport = false;
+  boardVisionSupport = false; boardColorFreshSupport = false; boardObjectSupport = false; boardTagSupport = false; boardModeSupport = false;
   boardAmb82Direct = false; boardAmb82Pins = [];
   boardI2cRole = 'unknown';
   socket.onopen = () => {
@@ -345,6 +346,7 @@ function initWebSocket() {
         boardOledSupport = data.oled_ssd1306_128x32 === true;
         boardTcsSupport = data.tcs34725 === true;
         boardVisionSupport = data.amb82_vision === true;
+        boardColorFreshSupport = data.amb82_color_fresh === true;
         boardObjectSupport = data.amb82_objects === true;
         boardTagSupport = data.amb82_apriltag === true;
         boardModeSupport = data.amb82_mode_switch === true;
@@ -376,7 +378,7 @@ function initWebSocket() {
   };
 
   socket.onclose = () => {
-    if (ws === socket) { ws = null; boardAmb82Direct = false; boardAmb82Pins = []; boardVisionSupport = false; boardObjectSupport = false; boardTagSupport = false; boardModeSupport = false; boardTcsSupport = false; boardRgbSupport = false; boardTcsExtended = false; boardOledSupport = false; boardI2cRole = 'unknown'; updateI2cWarnings(); }
+    if (ws === socket) { ws = null; boardAmb82Direct = false; boardAmb82Pins = []; boardVisionSupport = false; boardColorFreshSupport = false; boardObjectSupport = false; boardTagSupport = false; boardModeSupport = false; boardTcsSupport = false; boardRgbSupport = false; boardTcsExtended = false; boardOledSupport = false; boardI2cRole = 'unknown'; updateI2cWarnings(); }
     appendSensorOutput("連線關閉，2 秒後重連");
     if (wsReconnectEnabled && !wsReconnectTimer) {
       wsReconnectTimer = setTimeout(initWebSocket, WS_RECONNECT_DELAY_MS);
@@ -613,6 +615,7 @@ function runBlocklyCode() {
 
     if (ws && ws.readyState === WebSocket.OPEN) {
       if (inspectI2cProgram(payload).vision && !boardVisionSupport) throw new Error('AMB82 積木需要 esp32dev_i2c 韌體（經主控轉送），或在設定頁開啟 AMB82 直連後重新上電');
+      if (inspectI2cProgram(payload).colorFresh && !boardColorFreshSupport) throw new Error('請更新 Blockly 韌體以讀取色標資料接收狀態');
       if (inspectI2cProgram(payload).objects && !boardObjectSupport) throw new Error('請更新 Blockly I²C 韌體以使用物件辨識');
       if (inspectI2cProgram(payload).tag && !boardTagSupport) throw new Error('請更新 Blockly I²C 韌體以讀取 AprilTag');
       if (inspectI2cProgram(payload).modeSwitch && !boardModeSupport) throw new Error('請更新 Blockly I²C 韌體以切換 AMB82 模式');
@@ -674,6 +677,7 @@ async function saveFile() {
   try {
     const payload = buildProgPayload();
     if (inspectI2cProgram(payload.json).vision && !boardVisionSupport) throw new Error('AMB82 積木需要 esp32dev_i2c 韌體（經主控轉送），或在設定頁開啟 AMB82 直連後重新上電');
+    if (inspectI2cProgram(payload.json).colorFresh && !boardColorFreshSupport) throw new Error('請更新 Blockly 韌體以讀取色標資料接收狀態');
     if (inspectI2cProgram(payload.json).objects && !boardObjectSupport) throw new Error('請更新 Blockly I²C 韌體以使用物件辨識');
     if (inspectI2cProgram(payload.json).tag && !boardTagSupport) throw new Error('請更新 Blockly I²C 韌體以讀取 AprilTag');
     if (inspectI2cProgram(payload.json).modeSwitch && !boardModeSupport) throw new Error('請更新 Blockly I²C 韌體以切換 AMB82 模式');

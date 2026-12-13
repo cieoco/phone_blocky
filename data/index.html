@@ -187,6 +187,14 @@
         <span class="tile-name">AI 生成</span>
         <span class="tile-sub">講一句話產生程式</span>
       </a>
+      <a class="tile" id="functionPanelLink" href="function-panel.html" style="display:none">
+        <span class="tile-icon" style="--accent:#e7fff2">🎛️</span>
+        <span class="tile-name">自訂遙控面板</span>
+        <span class="tile-sub">配置積木公開功能</span>
+      </a>
+      <script>fetch('/api/panel-info').then(r => r.ok && r.json()).then(s => {
+        if (s && s.supported) document.getElementById('functionPanelLink').style.display = '';
+      }).catch(() => {});</script>
       <a class="tile" href="joy.html">
         <span class="tile-icon" style="--accent:#e7fff2">🕹️</span>
         <span class="tile-name">虛擬搖桿</span>

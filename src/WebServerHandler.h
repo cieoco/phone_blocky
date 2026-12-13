@@ -10,6 +10,9 @@
 #include "KitNetEndpoint.h"
 #endif
 #include "competition/Student.h"
+#if !COMPETITION_COMPETITOR
+#include "FunctionPanelSocket.h"
+#endif
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <ESPAsyncWebServer.h>
@@ -23,6 +26,9 @@ class WebServerHandler {
 private:
   AsyncWebServer server;
   AsyncWebSocket ws;
+#if !COMPETITION_COMPETITOR
+  FunctionPanelSocket panelSocket;
+#endif
   WsTextInbox inbox;
   CommandProcessor &cmdProcessor;
   Preferences preferences;
@@ -173,6 +179,7 @@ private:
     if (!held && !accessoryRadioSuspended) return false;
     if (!accessoryRadioSuspended) {
       accessoryRadioSuspended = true;
+      panelSocket.hostTakeover();
       ws.closeAll();
       server.end();
       WiFi.setAutoReconnect(false);
@@ -211,6 +218,9 @@ private:
   }
 
 public:
+#if !COMPETITION_COMPETITOR
+  void servicePanel() { panelSocket.service(cmdProcessor, serialMode); }
+#endif
   // static 讓外部可用 sendJsonResponse
   static WebServerHandler *instance;
 
@@ -702,6 +712,8 @@ public:
 
 #if COMPETITION_COMPETITOR
     Student::attach(server,ws);
+#else
+    panelSocket.begin(server);
 #endif
     // 靜態檔案服務
     server.serveStatic("/", LittleFS, "/")

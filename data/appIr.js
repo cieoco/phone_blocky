@@ -1114,7 +1114,7 @@ function getTranslator(blockType) {
                 const field = block.getFieldValue('FIELD');
                 const fields = blockType === 'amb82_apriltag'
                     ? ['tagId','tagFresh','tagFound','tagPoseValid','tagXmm','tagYmm','tagZmm','tagRoll10','tagPitch10','tagYaw10']
-                    : ['found','bearing10','distanceMm'];
+                    : ['found','bearing10','distanceMm','colorFresh'];
                 if (!fields.includes(field)) throw new Error('未知的 AMB82 欄位');
                 return {toJson: () => ({command:'amb82_vision', field})};
             };

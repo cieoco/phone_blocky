@@ -203,6 +203,7 @@ void jsonTask(void *pvParameters) {
     i2cBridge.checkLink();
 #endif
 
+    webServerHandler.servicePanel();
     // 只有在 Serial 控制模式未啟用時才執行 PROG 模式 loop 指令
     if (!webServerHandler.isSerialMode()) {
       cmdProcessor.executeLoopCommands();
@@ -422,6 +423,7 @@ void setup() {
     cmdProcessor.servicePhase();
     i2cBridge.service();
     i2cBridge.checkLink();
+    webServerHandler.servicePanel();
   });
 
   // 硬體檢測頁的「I2C 從機連線」項目要讀得到橋接統計。用無捕獲 lambda 轉成函式
@@ -492,6 +494,12 @@ void setup() {
   expReportI2cTaskPriority("開機基準");
   Serial.println("[EXP] 共存實驗：EXP REBOOT / EXP WIFI STA <ssid> <pw> / EXP WIFI ON|OFF / EXP PRIO <n> / EXP STATUS");
 #else
+#if !COMPETITION_COMPETITOR
+  static BlocklyFunctions localFunctions;
+  cmdProcessor.setExternalFunctions(&localFunctions);
+  cmdProcessor.loadStoredFunctionTable();
+  cmdProcessor.setProgramServiceHook([](){ webServerHandler.servicePanel(); });
+#endif
   Serial.println("[初始化] Web 伺服器...");
   webServerHandler.begin();
 

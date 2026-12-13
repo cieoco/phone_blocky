@@ -15,6 +15,7 @@
 #include "HardwareConfig.h"
 #include "CommandTranslator.h"
 #include "BlocklyFunctions.h"
+#include "LocalPanelInputs.h"
 #include "CommChannel.h"
 #include "ProgramStore.h"
 #include "config.h"
@@ -315,9 +316,9 @@ private:
   // PROG 程式跨任務交接：WS / 序列任務把解析結果放進 staging，jsonTask 在迴圈安全點
   // swap 套用。如此「執行中（含長 delay）的 active 向量」永遠只被 jsonTask 單一任務動到，
   // 杜絕「另一核心 clear/realloc 向量 → 執行端持有的參考懸空（use-after-free）」。
-  // 對外功能（Blockly 模組功能契約）。指標由 main.cpp 注入；未接 I2C 的
-  // env（esp32dev）維持 nullptr，所有相關路徑都會安全略過。
+  // I²C 配件板與桌上版面板各自注入本板的公開功能表。
   BlocklyFunctions *externalFunctions_ = nullptr;
+  bool panelDirectoryCurrent_ = true;
   static bool appendDirectoryEntry(JsonObjectConst o, int idx, std::vector<BlocklyFunctions::Declaration> &rows) {
     BlocklyFunctions::Declaration d{};
     d.idx = idx;
@@ -1163,6 +1164,7 @@ private:
     const bool vision = amb82direct::ready();
 #endif
     resp["amb82_vision"] = vision;
+    resp["amb82_color_fresh"] = vision;
     resp["amb82_apriltag"] = vision;
     resp["amb82_objects"] = vision;
     resp["amb82_mode_switch"] = vision;
@@ -1455,8 +1457,14 @@ public:
   void clearVision() {
     portENTER_CRITICAL(&visionMux);
     requestedVisionMode = 0;
-    vision.clear();
+    if (!amb82direct::enabled()) vision.clear();
     portEXIT_CRITICAL(&visionMux);
+  }
+  VisionObservation::Status visionStatus() {
+    portENTER_CRITICAL(&visionMux);
+    const auto status = vision.status(millis());
+    portEXIT_CRITICAL(&visionMux);
+    return status;
   }
   int readVision(int field, int classId) {
     portENTER_CRITICAL(&visionMux);
@@ -1539,6 +1547,7 @@ public:
   // 由 I2CSlaveBridge（主迴圈）在控制權換人時呼叫。
   void accessoryOwnerChanged(bool toHost)
   {
+    panelInputs.reset(externalFunctions_);
     if (toHost) {
       pendingSysId.store(SysIdRequest{});
       if (sysIdActive) stopSysId();
@@ -1742,6 +1751,7 @@ public:
     }
     const uint32_t runId = pendingRunId;
     programState.store(0);
+    panelInputs.reset(externalFunctions_);
     const bool wasPhased = phased;
     phased = pendingPhased;
     incomingSetup.swap(pendingSetupCommands);   // 快速搬出，鎖只持有極短時間
@@ -1780,6 +1790,7 @@ public:
     colorErrorReported = false;
 
     // 對外功能表在安全點套用，I2C callback 讀取有版本的描述快照。
+    if (haveDecls || !incomingSetup.empty() || !incomingLoop.empty()) panelDirectoryCurrent_ = haveDecls;
     if (haveDecls && externalFunctions_) {
       const uint8_t n = static_cast<uint8_t>(
           incomingDecls.size() > BlocklyFunctions::kMaxFunctions
@@ -1878,6 +1889,13 @@ public:
   // 反向 include 會造成循環相依。BlocklyFunctions.h 本身無依賴，可安全引用。
   void setI2cOwnershipHook(void (*hook)(bool)) { i2cOwnershipHook = hook; }
 
+  LocalPanelInputs panelInputs;
+  BlocklyFunctions *panelFunctions() { return externalFunctions_; }
+  unsigned panelFunctionCount() const {
+    if (!externalFunctions_ || !panelDirectoryCurrent_) return 0;
+    const unsigned count = externalFunctions_->count();
+    return phased && count > 8 ? 8 : count;
+  }
   void setExternalFunctions(BlocklyFunctions *functions) {
     externalFunctions_ = functions;
     if (externalFunctions_) {
@@ -2687,14 +2705,14 @@ public:
       static const char *const fields[] = {"found", "bearing10", "distanceMm", "tagFresh",
           "tagFound", "tagPoseValid", "tagId", "tagXmm", "tagYmm", "tagZmm",
           "tagRoll10", "tagPitch10", "tagYaw10", "objFresh", "objCount", "objFound",
-          "objClass", "objScore", "objX", "objY"};
+          "objClass", "objScore", "objX", "objY", "colorFresh"};
       expr->auxPin = -1;
       for (unsigned i = 0; i < sizeof(fields)/sizeof(fields[0]); ++i) {
         if (strcmp(field, fields[i]) == 0) { expr->auxPin = i; break; }
       }
       if (expr->auxPin < 0) return nullptr;
       expr->value = -1;
-      if (expr->auxPin >= 13 && obj.containsKey("classId")) {
+      if (expr->auxPin >= 13 && expr->auxPin <= 19 && obj.containsKey("classId")) {
         if (!obj["classId"].is<int>()) return nullptr;
         expr->value = obj["classId"].as<int>();
         if (expr->value < -1 || expr->value >= 80) return nullptr;

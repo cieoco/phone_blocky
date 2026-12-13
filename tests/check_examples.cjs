@@ -279,6 +279,36 @@ for (const ex of manifest.examples) {
         ]);
         assert.ok(JSON.stringify(prog.loop).includes('"command":"blockly_emit_event","idx":2'));
     }
+    if (ex.id === '67-amb82-color-gripper') {
+        assert.deepEqual(prog.functions.map(f => [f.id, f.name, f.role, f.analog, f.readable]),
+            ex.panel.map(p => [p.id, p.name, p.kind === 'lamp' ? 1 : 2, false, p.kind === 'lamp']));
+        const [report, decision, pause] = prog.loop;
+        assert.equal(report.idx, 0);
+        assert.deepEqual(report.value, {command:'amb82_vision',field:'found'});
+        assert.deepEqual(pause, {cmd:'delay',ms:50});
+        assert.deepEqual(decision.then, [{cmd:'servo',ch:1,deg:100}]);
+        assert.deepEqual(decision.else, [{cmd:'servo',ch:1,deg:90}]);
+        function read(e, slots, fresh) {
+            switch (e.command) {
+                case 'blockly_func_get': return slots[e.idx];
+                case 'math_number': return Number(e.number);
+                case 'amb82_vision': assert.equal(e.field,'colorFresh'); return fresh;
+                case 'logic_compare': assert.equal(e.operator,'EQ'); return read(e.left,slots,fresh) === read(e.right,slots,fresh);
+                case 'logic_negate': return !read(e.content,slots,fresh);
+                case 'logic_operation': {
+                    const l=read(e.left,slots,fresh), r=read(e.right,slots,fresh);
+                    assert.ok(['AND','OR'].includes(e.operator));
+                    return e.operator==='AND' ? l && r : l || r;
+                }
+                default: throw Error('unexpected gripper condition '+e.command);
+            }
+        }
+        for (const auto of [0,1]) for (const held of [0,1])
+            for (const fresh of [0,1]) for (const seen of [0,1]) {
+                const closes = read(decision.condition,[seen,held,auto],fresh);
+                assert.equal(Boolean(closes), Boolean(auto ? fresh && seen : held));
+            }
+    }
     if (ex.id === '66-host-request-done') {
         assert.deepEqual(prog.functions.map(d=>[d.idx,d.id,d.role,d.name,d.analog,d.readable]), [
             [0,41,2,'夾取請求',false,false],[1,42,1,'夾取完成',false,true]

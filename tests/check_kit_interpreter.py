@@ -25,6 +25,7 @@ code = r'''
 #include <string>
 #include <vector>
 ''' + (root / 'src/BlocklyFunctions.h').read_text(encoding='utf8').replace('#include <Arduino.h>', '') + r'''
+#include "LocalPanelInputs.h"
 #define NUM_SERVOS 2
 #define constrain std::clamp
 #define portENTER_CRITICAL(x)
@@ -99,6 +100,25 @@ struct Interpreter {
   void beat(uint16_t w) { acceptPhaseValue(15,int16_t(w),clockMs); }
 };
 int main() {
+  // Sparse declarations, read-only functions, hold ownership/expiry and handoff.
+  BlocklyFunctions local;
+  BlocklyFunctions::Declaration mapped[] = {{1,8,7,"feed"}, {2,9,8,"speed"}, {3,6,9,"limit"}};
+  local.applyDeclarations(mapped, 3);
+  LocalPanelInputs panel;
+  assert(!local.declared(0) && panel.write(local,0,1,"toggle",0,100));
+  assert(panel.write(local,3,1,"toggle",0,100) && panel.write(local,2,1,"hold",0,100));
+  assert(!panel.write(local,1,1,"hold",0,100) && local.valueAt(1)==1);
+  assert(panel.write(local,1,2,"release",0,200));
+  assert(!panel.write(local,1,1,"renew",0,600));
+  panel.expire(local,1499); assert(local.valueAt(1)==1);
+  panel.expire(local,1500); assert(local.valueAt(1)==0 && panel.write(local,1,1,"renew",0,1510));
+  assert(!panel.write(local,1,2,"toggle",0,2000) && local.valueAt(1)==1);
+  assert(!panel.write(local,1,2,"toggle",0,2010) && local.valueAt(1)==0);
+  assert(!panel.write(local,2,2,"slider",-75,2020) && local.valueAt(2)==-75);
+  local.setValue(3,1);
+  auto epoch=panel.epoch;
+  panel.reset(&local);
+  assert(epoch!=panel.epoch && !local.hasValue(2) && local.valueAt(3)==1);
   BlocklyFunctions f;
   BlocklyFunctions::Declaration rows[] = {{0,7,11,"query"}, {1,9,21,"command"}, {2,111,31,"event"}};
   assert(f.applyDeclarations(rows,3) && !f.applyDeclarations(rows,3));

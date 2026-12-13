@@ -18,7 +18,7 @@ def method(source, signature):
 service = processor[processor.index("    const auto request = pendingSysId.exchange"):processor.index("#endif", processor.index("    const auto request = pendingSysId.exchange"))]
 code = r'''
 #include "AccessoryOwner.h"
-#include "BlocklyFunctions.h"
+#include "LocalPanelInputs.h"
 #include <algorithm>
 #include <cassert>
 #define I2C_SLAVE_MODE 1
@@ -27,6 +27,8 @@ unsigned clockMs = 100;
 unsigned millis() { return clockMs; }
 struct { void printf(const char*,const char*) {} } Serial;
 struct Processor {
+  LocalPanelInputs panelInputs;
+  BlocklyFunctions *externalFunctions_ = nullptr;
   int x1Value,y1Value,x2Value,y2Value,Button1_value,Button2_value,Action3_value,Action4_value,M3_value,M4_value,M3A_value,M4A_value;
   int encoder=1,motor=0,servo=90,stops=0;
   unsigned program=1;
@@ -59,8 +61,12 @@ int main(){
   Bridge b; auto &p=b.proc_; auto &owner=accessoryOwner();
   for (unsigned i=0; i<BlocklyFunctions::kMaxFunctions; ++i)
     assert(b.funcs_.declare(i, BlocklyFunctions::kTypeAnalog));
+  p.externalFunctions_ = &b.funcs_;
+  assert(!p.panelInputs.write(b.funcs_, 4, 1, "slider", 64, 100));
+  const auto localEpoch = p.panelInputs.epoch;
   assert(p.requestSysId(3,60,true)); p.tick(); assert(p.sysIdActive && p.motor==60);
   owner.noteHostTraffic(100); owner.hostRequest(true); b.serviceAccessoryOwner();
+  assert(p.panelInputs.epoch != localEpoch && !b.funcs_.hasValue(4));
   assert(owner.hostOwns() && !p.sysIdActive && p.motor==0 && !p.requestSysId(3,90,true));
   b.apply({CMD_FUNC_SET,0,1,55}); b.apply({CMD_FUNC_SET,4,0,89});
   b.apply({CMD_FUNC_SET,1,0,31,100,12});

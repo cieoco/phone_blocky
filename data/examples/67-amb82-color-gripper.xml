@@ -1,0 +1,213 @@
+<xml xmlns="https://developers.google.com/blockly/xml">
+ <block type="arduino_setup" x="20" y="20">
+   <statement name="SETUP_BODY">
+   <block type="blockly_directory_entry">
+     <field name="IDX">0</field>
+     <field name="ID">91</field>
+     <field name="ROLE">1</field>
+     <field name="NAME">看到色標</field>
+     <field name="KIND">DIGITAL</field>
+     <field name="UNIT">0</field>
+     <next>
+     <block type="blockly_directory_entry">
+       <field name="IDX">1</field>
+       <field name="ID">92</field>
+       <field name="ROLE">2</field>
+       <field name="NAME">手動夾取</field>
+       <field name="KIND">DIGITAL</field>
+       <field name="UNIT">0</field>
+       <next>
+       <block type="blockly_directory_entry">
+         <field name="IDX">2</field>
+         <field name="ID">93</field>
+         <field name="ROLE">2</field>
+         <field name="NAME">自動夾取</field>
+         <field name="KIND">DIGITAL</field>
+         <field name="UNIT">0</field>
+         <next>
+         <block type="blockly_func_set">
+           <field name="IDX">1</field>
+           <value name="VALUE">
+           <block type="math_number">
+             <field name="NUM">0</field>
+           </block>
+           </value>
+           <next>
+           <block type="blockly_func_set">
+             <field name="IDX">2</field>
+             <value name="VALUE">
+             <block type="math_number">
+               <field name="NUM">0</field>
+             </block>
+             </value>
+             <next>
+             <block type="servo_set">
+               <comment pinned="false" h="124" w="260">先空載確認 S1 的張開角度（90°）和夾取角度（100°），再依實際機構調整。每次執行從手動、張開開始。</comment>
+               <field name="CH">1</field>
+               <value name="DEG">
+               <shadow type="math_number">
+                 <field name="NUM">90</field>
+               </shadow>
+               </value>
+             </block>
+             </next>
+           </block>
+           </next>
+         </block>
+         </next>
+       </block>
+       </next>
+     </block>
+     </next>
+   </block>
+   </statement>
+   <next>
+   <block type="arduino_loop">
+     <statement name="LOOP_BODY">
+     <block type="blockly_func_set">
+       <field name="IDX">0</field>
+       <value name="VALUE">
+       <block type="amb82_vision">
+         <field name="FIELD">found</field>
+       </block>
+       </value>
+       <next>
+       <block type="controls_if">
+         <comment pinned="false" h="108" w="260">手動模式按住才夾。切到自動後，僅在收到新色標資料且找到目標時夾取，其餘情況張開。</comment>
+         <mutation else="1"></mutation>
+         <value name="IF0">
+         <block type="logic_operation">
+           <field name="OP">OR</field>
+           <value name="A">
+           <block type="logic_operation">
+             <field name="OP">AND</field>
+             <value name="A">
+             <block type="logic_compare">
+               <field name="OP">EQ</field>
+               <value name="A">
+               <block type="blockly_func_get">
+                 <field name="IDX">2</field>
+               </block>
+               </value>
+               <value name="B">
+               <block type="math_number">
+                 <field name="NUM">1</field>
+               </block>
+               </value>
+             </block>
+             </value>
+             <value name="B">
+             <block type="logic_operation">
+               <field name="OP">AND</field>
+               <value name="A">
+               <block type="logic_compare">
+                 <field name="OP">EQ</field>
+                 <value name="A">
+                 <block type="amb82_vision">
+                   <field name="FIELD">colorFresh</field>
+                 </block>
+                 </value>
+                 <value name="B">
+                 <block type="math_number">
+                   <field name="NUM">1</field>
+                 </block>
+                 </value>
+               </block>
+               </value>
+               <value name="B">
+               <block type="logic_compare">
+                 <field name="OP">EQ</field>
+                 <value name="A">
+                 <block type="blockly_func_get">
+                   <field name="IDX">0</field>
+                 </block>
+                 </value>
+                 <value name="B">
+                 <block type="math_number">
+                   <field name="NUM">1</field>
+                 </block>
+                 </value>
+               </block>
+               </value>
+             </block>
+             </value>
+           </block>
+           </value>
+           <value name="B">
+           <block type="logic_operation">
+             <field name="OP">AND</field>
+             <value name="A">
+             <block type="logic_negate">
+               <value name="BOOL">
+               <block type="logic_compare">
+                 <field name="OP">EQ</field>
+                 <value name="A">
+                 <block type="blockly_func_get">
+                   <field name="IDX">2</field>
+                 </block>
+                 </value>
+                 <value name="B">
+                 <block type="math_number">
+                   <field name="NUM">1</field>
+                 </block>
+                 </value>
+               </block>
+               </value>
+             </block>
+             </value>
+             <value name="B">
+             <block type="logic_compare">
+               <field name="OP">EQ</field>
+               <value name="A">
+               <block type="blockly_func_get">
+                 <field name="IDX">1</field>
+               </block>
+               </value>
+               <value name="B">
+               <block type="math_number">
+                 <field name="NUM">1</field>
+               </block>
+               </value>
+             </block>
+             </value>
+           </block>
+           </value>
+         </block>
+         </value>
+         <statement name="DO0">
+         <block type="servo_set">
+           <field name="CH">1</field>
+           <value name="DEG">
+           <shadow type="math_number">
+             <field name="NUM">100</field>
+           </shadow>
+           </value>
+         </block>
+         </statement>
+         <statement name="ELSE">
+         <block type="servo_set">
+           <field name="CH">1</field>
+           <value name="DEG">
+           <shadow type="math_number">
+             <field name="NUM">90</field>
+           </shadow>
+           </value>
+         </block>
+         </statement>
+         <next>
+         <block type="arduino_delay">
+           <value name="DELAY_TIME">
+           <shadow type="math_number">
+             <field name="NUM">50</field>
+           </shadow>
+           </value>
+         </block>
+         </next>
+       </block>
+       </next>
+     </block>
+     </statement>
+   </block>
+   </next>
+ </block>
+</xml>

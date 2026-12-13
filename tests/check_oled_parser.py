@@ -92,6 +92,10 @@ int main() {
     assert(!deserializeJson(mixed, R"({"setup":[{"command":"amb82_set_mode","mode":"color"}],"loop":[{"command":"oled_value","value":{"command":"amb82_vision","field":"found"}}]})"));
     assert(!downstreamResourceConflict(mixed.as<JsonVariantConst>()));
     assert(!usesAmb82UartPin(mixed.as<JsonVariantConst>()));
+    assert(!deserializeJson(mixed, R"({"loop":[{"command":"tcs34725_read","channel":"r"},{"command":"amb82_vision","field":"colorFresh"}]})"));
+    assert(programUsesDownstreamI2c(mixed.as<JsonVariantConst>()));
+    assert(!downstreamResourceConflict(mixed.as<JsonVariantConst>()));
+    assert(!usesAmb82UartPin(mixed.as<JsonVariantConst>()));
     DynamicJsonDocument pins(1024);
     assert(!deserializeJson(pins, R"({"loop":[{"command":"if","condition":{"command":"analogRead","pin":32}}]})"));
     assert(usesAmb82UartPin(pins.as<JsonVariantConst>()));

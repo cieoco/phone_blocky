@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>自訂遙控面板</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101827;color:#ecf2fa;font:16px/1.45 system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:clamp(10px,3vw,24px)}header,.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+h1{font-size:clamp(1.16rem,4vw,1.65rem);margin:0;flex:1}h2{font-size:1rem;margin:0 0 10px}
+a{color:#86e6ed}button,select,input{font:inherit;max-width:100%}button,select,input:not([type=range]){min-height:44px;border-radius:9px;padding:6px 10px}
+button{border:1px solid #5194ab;background:#16364b;color:#fff;cursor:pointer}button:disabled,input:disabled{opacity:.5;cursor:default}
+#status,#empty,#notice{margin:12px 0;color:#b6cbdc}#status.lock{color:#ffd39a}#notice{color:#ffd39a}#notice:empty{display:none}
+.deck{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(8px,2vw,18px)}
+.bank{min-width:0;background:#182438;border:1px solid #33445e;border-radius:14px;padding:clamp(7px,2vw,16px)}
+.tile{display:grid;align-content:center;gap:6px;min-height:72px;margin:8px 0;padding:9px;background:#20314b;border-radius:12px;overflow-wrap:anywhere}
+.tile button{min-height:54px;touch-action:none;user-select:none;-webkit-user-select:none;overflow-wrap:anywhere}
+.tile button.on{background:#096974;border-color:#60d7dc}.tile input[type=range]{width:100%;min-width:0;min-height:36px;accent-color:#56d1d4}
+.lamp{display:inline-block;width:.9em;height:.9em;border-radius:50%;background:#55667b;margin-right:.4em}.lamp.on{background:#70ebe2}
+#editor{margin-top:12px;padding:12px;background:#182438;border-radius:12px}.setting{margin:0 0 10px;min-width:0;border:1px solid #445571;border-radius:10px}
+.setting label{display:grid;gap:3px;min-width:0}.setting .row{align-items:end}.setting input{width:9em}small{color:#b6cbdc}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #ffd39a}
+</style>
+</head>
+<body><main><header><a href="index.html">回首頁</a><h1>自訂遙控面板</h1><button id="edit" disabled>編輯版面</button></header>
+<p id="status" role="status">正在連線到 Blockly 板…</p><p id="notice" role="status"></p>
+<p id="vision" role="status" hidden></p>
+<p id="empty" hidden></p>
+<div class="deck"><section class="bank"><h2>左側</h2><div id="left"></div></section><section class="bank"><h2>右側</h2><div id="right"></div></section></div>
+<section id="editor" hidden><h2>配置公開功能</h2><p>選擇元件與位置。版面儲存在這支手機的瀏覽器。</p><div id="settings"></div><div class="row"><button id="save">儲存版面</button><button id="cancel">取消</button></div></section>
+</main><script src="function-panel.js?v=uart2-panel-1"></script></body></html>
