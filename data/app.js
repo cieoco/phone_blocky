@@ -14,7 +14,8 @@ let boardModeSupport = false;
 // 但 UART 的兩支腳不能給一般積木用。
 let boardAmb82Direct = false;
 let boardAmb82Pins = [];
-const AMB82_UART_CONFLICT_TEXT = () => `AMB82 直連已佔用 GPIO${boardAmb82Pins.join('／')}，請把這個積木改用其他腳位，或到設定頁關閉直連`;
+const AMB82_UART_ALTERNATIVES = '類比讀取可改 GPIO33，類比寫入／PWM 可改 GPIO2';
+const AMB82_UART_CONFLICT_TEXT = () => `AMB82 直連已佔用 GPIO${boardAmb82Pins.join('／')}，請把這個積木改用其他腳位（${AMB82_UART_ALTERNATIVES}），或到設定頁關閉直連`;
 let boardRgbSupport = false;
 let boardTcsExtended = false;
 let boardI2cRole = 'unknown';
@@ -504,7 +505,7 @@ const FIRMWARE_ERROR_TEXT = {
   phase_slot_reserved: "雙階段配件功能請使用 0～7，每個編號宣告一次",
   i2c_role_conflict: I2C_CONFLICT_TEXT,
   amb82_unavailable: '相機來源未就緒，請到設定頁檢查 AMB82 辨識來源與初始化狀態',
-  amb82_uart_conflict: 'AMB82 直連預留 GPIO32／26，請改用其他腳位，或到設定頁關閉直連並重新上電',
+  amb82_uart_conflict: `AMB82 直連預留 GPIO32／26，請改用其他腳位（${AMB82_UART_ALTERNATIVES}），或到設定頁關閉直連並重新上電`,
   tcs34725_read_failed: '顏色感測器讀取失敗（-1），請檢查 0x29 模組的供電與 SDA21／SCL22 接線；系統會自動重試',
   oled_not_found: 'OLED 初始化或通訊失敗，請檢查接線及 0x3C／0x3D 位址後重新執行',
   nesting_too_deep: `積木巢狀太深（最多 ${MAX_BLOCK_DEPTH} 層）`,
