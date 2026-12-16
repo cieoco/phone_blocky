@@ -35,6 +35,7 @@ public:
 
   void clear() {
     memset(directory_, 0, sizeof(directory_));
+    declared_ = 0;
     count_ = 0;
     written_ = 0;
     memset(types_, 0, sizeof(types_));
@@ -47,6 +48,7 @@ public:
     if (idx >= kMaxFunctions || (typeByte & kTypeReserved) != 0) {
       return false;
     }
+    declared_ |= 1u << idx;
     directory_[idx] = {idx, typeByte, 0, {}};
     types_[idx] = typeByte;
     values_[idx] = 0;
@@ -83,12 +85,14 @@ public:
   bool applyDeclarations(const Declaration *decls, uint8_t n) {
     uint8_t newTypes[kMaxFunctions] = {0};
     Declaration directory[kMaxFunctions]{};
+    uint16_t mask = 0;
     uint8_t newCount = 0;
     for (uint8_t i = 0; i < n; ++i) {
       const uint8_t idx = decls[i].idx;
       if (idx >= kMaxFunctions || ((decls[i].type & kTypeReserved) && !decls[i].id)) {
         continue; // 無效宣告直接忽略，不讓它污染整張表
       }
+      mask |= 1u << idx;
       newTypes[idx] = decls[i].type;
       directory[idx] = decls[i];
       if (idx >= newCount) {
@@ -96,7 +100,7 @@ public:
       }
     }
 
-    if (newCount == count_ && memcmp(directory, directory_, sizeof(directory)) == 0 &&
+    if (mask == declared_ && newCount == count_ && memcmp(directory, directory_, sizeof(directory)) == 0 &&
         memcmp(newTypes, types_, sizeof(types_)) == 0) {
       return false; // 完全相同：不動 gen、不清值
     }
@@ -105,6 +109,7 @@ public:
     portENTER_CRITICAL(&directoryMux_);
 #endif
     memcpy(directory_, directory, sizeof(directory_));
+    declared_ = mask;
     count_ = newCount;
     written_ = 0;
     memcpy(types_, newTypes, sizeof(types_));
@@ -134,6 +139,7 @@ public:
     if (role(idx) == 3) setValue(idx, static_cast<int16_t>(static_cast<uint16_t>(valueAt(idx)) + 1u));
   }
 
+  bool declared(unsigned i) const { return i < kMaxFunctions && (declared_ & (1u << i)); }
   uint8_t count() const { return count_; }
   uint8_t generation() const { return generation_; }
 
@@ -211,7 +217,7 @@ private:
   mutable portMUX_TYPE directoryMux_ = portMUX_INITIALIZER_UNLOCKED;
 #endif
   Declaration directory_[kMaxFunctions]{};
-  uint16_t written_ = 0;
+  uint16_t declared_ = 0, written_ = 0;
   uint8_t count_ = 0;
   uint8_t generation_ = 0;
   uint8_t types_[kMaxFunctions] = {0};

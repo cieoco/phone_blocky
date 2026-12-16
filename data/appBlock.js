@@ -689,11 +689,11 @@ Blockly.Blocks['tcs34725_rgb'] = {
 Blockly.Blocks['amb82_vision'] = {
   init: function () {
     this.appendDummyInput().appendField('AMB82 色標追蹤').appendField(new Blockly.FieldDropdown([
-      ['找到目標（1／0）','found'], ['水平角（0.1°，右為正）','bearing10'], ['估計距離（mm）','distanceMm']
+      ['找到目標（1／0）','found'], ['收到新色標資料（1／0）','colorFresh'], ['水平角（0.1°，右為正）','bearing10'], ['估計距離（mm）','distanceMm']
     ]), 'FIELD');
     this.setOutput(true, 'Number');
     this.setColour(190);
-    this.setTooltip('需 I2C 版與三板主控。未偵測或 350 ms 未更新時，找到與水平角回 0，距離回 -1。');
+    this.setTooltip('收到新色標資料表示最近 350 ms 有收到色標封包，即使沒找到目標仍為 1。其他模式或逾時回 0。');
   }
 };
 

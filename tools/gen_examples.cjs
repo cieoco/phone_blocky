@@ -77,7 +77,7 @@ function build() {
     if (!SERIES[m.series]) throw new Error(`${f}: unknown series "${m.series}"`);
     const r = renderExample(ex);
     files[`${m.id}.xml`] = r.xml;
-    entries.push({id: m.id, name: m.name, desc: m.desc, hw: m.hw, level: m.level, series: m.series, blocks: r.blocks});
+    entries.push({id: m.id, name: m.name, desc: m.desc, hw: m.hw, level: m.level, series: m.series, blocks: r.blocks, ...(ex.panel ? {panel:ex.panel} : {})});
   }
   const NL = String.fromCharCode(10);
   files['index.json'] = ['{"version": 1,', `"series": ${JSON.stringify(SERIES)},`, '"examples": [',

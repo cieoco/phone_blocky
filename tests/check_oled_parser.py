@@ -74,8 +74,11 @@ int main() {
     camera["classId"]=id;
     assert(bool(parseValueExpression(camera.as<JsonVariantConst>())) == (id>=-1 && id<80));
   }
-  assert(pins(camera).upstream);
-  assert(!pins(camera).primaryGpio);
+  assert(pins(camera).visionRead && !pins(camera).primaryGpio);
+  DynamicJsonDocument together(512);
+  assert(!deserializeJson(together,R"([{"command":"amb82_vision"},{"command":"digitalRead","pin":"4"}])"));
+  assert(!pins(together).conflict(true,false));
+  assert(std::string(pins(together).conflict(true,true))=="amb82_uart_pin_conflict");
   camera["command"]="amb82_set_mode"; camera["mode"]="apriltag";
   assert(pins(camera).upstream);
   assert(pins(camera).upstream);

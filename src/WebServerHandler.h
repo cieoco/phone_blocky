@@ -10,6 +10,9 @@
 #include "KitNetEndpoint.h"
 #endif
 #include "competition/Student.h"
+#if !COMPETITION_COMPETITOR
+#include "FunctionPanelSocket.h"
+#endif
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <ESPAsyncWebServer.h>
@@ -23,6 +26,9 @@ class WebServerHandler {
 private:
   AsyncWebServer server;
   AsyncWebSocket ws;
+#if !COMPETITION_COMPETITOR
+  FunctionPanelSocket panelSocket;
+#endif
   WsTextInbox inbox;
   CommandProcessor &cmdProcessor;
   Preferences preferences;
@@ -173,6 +179,7 @@ private:
     if (!held && !accessoryRadioSuspended) return false;
     if (!accessoryRadioSuspended) {
       accessoryRadioSuspended = true;
+      panelSocket.hostTakeover();
       ws.closeAll();
       server.end();
       WiFi.setAutoReconnect(false);
@@ -211,6 +218,9 @@ private:
   }
 
 public:
+#if !COMPETITION_COMPETITOR
+  void servicePanel() { panelSocket.service(cmdProcessor, serialMode); }
+#endif
   // static 讓外部可用 sendJsonResponse
   static WebServerHandler *instance;
 
@@ -492,6 +502,25 @@ public:
     // 配件控制權（AccessoryOwner.h）：本板網頁的「交給主控／收回」。
     // 網頁每 1.5 秒讀一次狀態，主控那邊的切換也會反映在這裡。
 #if I2C_SLAVE_MODE
+    server.on("/api/vision-source", HTTP_GET, [](AsyncWebServerRequest *r) {
+      bool stored;
+      if (!amb82Input::stored(stored)) { r->send(500,"text/plain","無法讀取相機設定"); return; }
+      String json = String("{\"active\":\"") + (amb82Input::direct() ? "uart" : "host") +
+                    "\",\"stored\":\"" + (stored ? "uart" : "host") + "\"}";
+      r->send(200,"application/json",json);
+    });
+    server.on("/api/vision-source", HTTP_POST, [this](AsyncWebServerRequest *r) {
+      if (!r->hasParam("adminPassword",true) || r->getParam("adminPassword",true)->value() != CONFIG_ADMIN_PASSWORD) {
+        r->send(403,"text/plain","管理密碼錯誤"); return;
+      }
+      if (cmdProcessor.networkSettingsError() || cmdProcessor.accessoryProgramState()) {
+        r->send(409,"text/plain","請先停止程式與任務並交還配件"); return;
+      }
+      String source = r->hasParam("source",true) ? r->getParam("source",true)->value() : "";
+      if (source != "uart" && source != "host") { r->send(400,"text/plain","請選擇資料來源"); return; }
+      if (!amb82Input::save(source == "uart")) { r->send(500,"text/plain","設定儲存或讀回失敗"); return; }
+      r->send(200,"text/plain","已儲存。請斷電調整接線，再重新上電。");
+    });
     server.on("/api/module-address", HTTP_GET, [](AsyncWebServerRequest *r) {
       String json = String("{\"active\":") + moduleAddress::active() +
                     ",\"stored\":" + moduleAddress::stored() + "}";
@@ -643,6 +672,8 @@ public:
 
 #if COMPETITION_COMPETITOR
     Student::attach(server,ws);
+#else
+    panelSocket.begin(server);
 #endif
     // 靜態檔案服務
     server.serveStatic("/", LittleFS, "/")

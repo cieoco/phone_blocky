@@ -6,10 +6,12 @@ var workspace;
 var ws;
 let boardOledSupport = false;
 let boardTcsSupport = false;
-let boardVisionSupport = false;
+let boardVisionSupport = false, boardColorFreshSupport = false;
 let boardObjectSupport = false;
 let boardTagSupport = false;
-let boardModeSupport = false;
+let boardModeSupport = false, boardDirectVision = false;
+const CAMERA_PIN_TEXT = '相機 UART 直連已使用 GPIO4，請改用其他腳位。';
+const CAMERA_MODE_TEXT = 'UART 直連只接收資料，請在 AMB82 上切換辨識模式。';
 let boardRgbSupport = false;
 let boardTcsExtended = false;
 let boardHasUpstream = false;
@@ -24,10 +26,11 @@ function inspectI2cProgram(value, state = {oled:false, tcs:false, upstream:false
   if (value.command === 'amb82_set_mode') { state.modeSwitch = true; state.upstream = true; }
   if ((value.command === 'amb82_vision' && String(value.field).startsWith('obj')) ||
       (value.command === 'amb82_set_mode' && value.mode === 'objects')) state.objects = true;
-  if (value.command === 'amb82_vision') { state.vision = true; state.upstream = true; if (String(value.field).startsWith('tag')) state.tag = true; }
+  if (value.command === 'amb82_vision') { state.vision = true; if (!boardDirectVision) state.upstream = true; if (value.field === 'colorFresh') state.colorFresh = true; if (String(value.field).startsWith('tag')) state.tag = true; }
   if ((value.command || '').startsWith('blockly_func_') || (value.functions || []).length) state.upstream = true;
   for (const key of ['pin','trigPin','echoPin']) {
     const pin = Number.parseInt(value[key], 10);
+    if (pin === 4) state.cameraGpio = true;
     if ([21,22].includes(pin)) state.gpio = true;
     if ([32,26].includes(pin)) state.colorGpio = true;
   }
@@ -44,11 +47,13 @@ function updateI2cWarnings() {
   const color = active.filter(b => b.type.startsWith('tcs34725_'));
   const colorGpio = active.filter(b => usesPins(b, [32,26]));
   const primaryGpio = active.filter(b => usesPins(b, [21,22]));
-  const upstream = active.filter(b => b.type.startsWith('amb82_') || b.type.startsWith('blockly_func_') || ['match_auto','match_manual'].includes(b.type));
+  const upstream = active.filter(b => (!boardDirectVision && b.type.startsWith('amb82_')) || b.type.startsWith('blockly_func_') || ['match_auto','match_manual'].includes(b.type));
   const clashes = (b, left, right) => left.length && right.length && (left.includes(b) || right.includes(b));
   for (const b of blocks) {
     let warning = null;
-    if (clashes(b, color, colorGpio)) warning = COLOR_PIN_CONFLICT_TEXT;
+    if (boardDirectVision && active.includes(b) && usesPins(b,[4])) warning = CAMERA_PIN_TEXT;
+    else if (boardDirectVision && b.type === 'amb82_set_mode') warning = CAMERA_MODE_TEXT;
+    else if (clashes(b, color, colorGpio)) warning = COLOR_PIN_CONFLICT_TEXT;
     else if ((boardHasUpstream && primaryGpio.includes(b)) || clashes(b, oled, upstream) || clashes(b, oled, primaryGpio) || clashes(b, upstream, primaryGpio)) warning = I2C_CONFLICT_TEXT;
     else if (color.includes(b) && (!boardTcsSupport || (b.type === 'tcs34725_rgb' && !boardRgbSupport) ||
              (b.type !== 'tcs34725_read' && !boardTcsExtended))) warning = '請連線並更新韌體，以使用 SDA32／SCL26 顏色感測器';
@@ -324,8 +329,8 @@ function initWebSocket() {
 
   boardOledSupport = false;
   boardTcsSupport = false; boardRgbSupport = false; boardTcsExtended = false;
-  boardVisionSupport = false; boardObjectSupport = false; boardTagSupport = false; boardModeSupport = false;
-  boardHasUpstream = false;
+  boardVisionSupport = false; boardColorFreshSupport = false; boardObjectSupport = false; boardTagSupport = false; boardModeSupport = false;
+  boardHasUpstream = false; boardDirectVision = false;
   boardI2cRole = 'unknown';
   socket.onopen = () => {
     appendSensorOutput("WebSocket 已連線");
@@ -347,8 +352,10 @@ function initWebSocket() {
         boardOledSupport = data.oled_ssd1306_128x32 === true;
         boardTcsSupport = data.tcs34725 === true && data.tcs34725_sda === 32 && data.tcs34725_scl === 26;
         boardVisionSupport = data.amb82_vision === true;
+        boardColorFreshSupport = data.amb82_color_fresh === true;
         boardObjectSupport = data.amb82_objects === true;
         boardTagSupport = data.amb82_apriltag === true;
+        boardDirectVision = data.amb82_direct === true;
         boardModeSupport = data.amb82_mode_switch === true;
         boardRgbSupport = data.tcs34725_rgb === true;
         boardTcsExtended = data.tcs34725_extended === true;
@@ -377,7 +384,7 @@ function initWebSocket() {
   };
 
   socket.onclose = () => {
-    if (ws === socket) { ws = null; boardVisionSupport = false; boardObjectSupport = false; boardTagSupport = false; boardModeSupport = false; boardTcsSupport = false; boardRgbSupport = false; boardTcsExtended = false; boardOledSupport = false; boardHasUpstream = false; boardI2cRole = 'unknown'; updateI2cWarnings(); }
+    if (ws === socket) { ws = null; boardVisionSupport = false; boardColorFreshSupport = false; boardObjectSupport = false; boardTagSupport = false; boardModeSupport = false; boardTcsSupport = false; boardRgbSupport = false; boardTcsExtended = false; boardOledSupport = false; boardHasUpstream = false; boardDirectVision = false; boardI2cRole = 'unknown'; updateI2cWarnings(); }
     appendSensorOutput("連線關閉，2 秒後重連");
     if (wsReconnectEnabled && !wsReconnectTimer) {
       wsReconnectTimer = setTimeout(initWebSocket, WS_RECONNECT_DELAY_MS);
@@ -495,6 +502,8 @@ function buildProgJson(irNodes, ws = null) {
     throw new Error(`積木巢狀太深：目前 ${depth} 層，最多 ${MAX_BLOCK_DEPTH} 層（如果／重複／當…重複互相包的層數，呼叫副程式也算一層）`);
   }
   const resources = inspectI2cProgram(json);
+  if (boardDirectVision && resources.cameraGpio) throw new Error(CAMERA_PIN_TEXT);
+  if (boardDirectVision && resources.modeSwitch) throw new Error(CAMERA_MODE_TEXT);
   if (resources.tcs && resources.colorGpio) throw new Error(COLOR_PIN_CONFLICT_TEXT);
   const upstream = json.phaseKit || resources.upstream;
   if ((resources.oled && upstream) || ((boardHasUpstream || upstream || resources.oled) && resources.gpio)) throw new Error(I2C_CONFLICT_TEXT);
@@ -613,6 +622,7 @@ function runBlocklyCode() {
 
     if (ws && ws.readyState === WebSocket.OPEN) {
       if (inspectI2cProgram(payload).vision && !boardVisionSupport) throw new Error('AMB82 積木需要支援視覺輸入的 esp32dev_i2c 韌體');
+      if (inspectI2cProgram(payload).colorFresh && !boardColorFreshSupport) throw new Error('請更新 Blockly I²C 韌體以讀取色標資料接收狀態');
       if (inspectI2cProgram(payload).objects && !boardObjectSupport) throw new Error('請更新 Blockly I²C 韌體以使用物件辨識');
       if (inspectI2cProgram(payload).tag && !boardTagSupport) throw new Error('請更新 Blockly I²C 韌體以讀取 AprilTag');
       if (inspectI2cProgram(payload).modeSwitch && !boardModeSupport) throw new Error('請更新 Blockly I²C 韌體以切換 AMB82 模式');
@@ -674,6 +684,7 @@ async function saveFile() {
   try {
     const payload = buildProgPayload();
     if (inspectI2cProgram(payload.json).vision && !boardVisionSupport) throw new Error('AMB82 積木需要支援視覺輸入的 esp32dev_i2c 韌體');
+    if (inspectI2cProgram(payload.json).colorFresh && !boardColorFreshSupport) throw new Error('請更新 Blockly I²C 韌體以讀取色標資料接收狀態');
     if (inspectI2cProgram(payload.json).objects && !boardObjectSupport) throw new Error('請更新 Blockly I²C 韌體以使用物件辨識');
     if (inspectI2cProgram(payload.json).tag && !boardTagSupport) throw new Error('請更新 Blockly I²C 韌體以讀取 AprilTag');
     if (inspectI2cProgram(payload.json).modeSwitch && !boardModeSupport) throw new Error('請更新 Blockly I²C 韌體以切換 AMB82 模式');

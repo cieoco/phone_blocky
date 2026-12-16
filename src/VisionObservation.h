@@ -5,28 +5,34 @@
 
 // The bridge and interpreter serialize access to this snapshot with visionMux.
 class VisionObservation {
-  bool tagMode = false;
+public:
+  enum class Mode : uint8_t { Waiting, Stale, Color, Tag, Objects };
+  struct Status { Mode mode; bool found; };
+private:
+  Mode mode = Mode::Waiting;
   AprilTagObservation tag;
-  bool objectMode = false;
   ObjectObservation objects;
   bool found = false;
   int angle = 0, mm = 0;
   uint32_t received = 0;
 public:
-  void clear() { found = tagMode = objectMode = false; }
+  void clear() { mode = Mode::Waiting; }
+  Status status(uint32_t now) {
+    if (mode != Mode::Waiting && now - received >= 350) mode = Mode::Stale;
+    const bool target = mode == Mode::Color ? found : mode == Mode::Tag ? tag.found() :
+                        mode == Mode::Objects && objects.count() != 0;
+    return {mode, target};
+  }
   void receive(const uint8_t *frame, int len, uint32_t now) {
     if (len >= 2 && frame[0] == 0x6c) {
       if (!objects.decode(frame + 1, len - 1)) return;
-      objectMode = true;
-      tagMode = found = false;
+      mode = Mode::Objects;
       received = now;
       return;
     }
     if (len == 16 && frame[0] == 0x6b) {
       if (!tag.decode(frame + 1)) return;
-      objectMode = false;
-      tagMode = true;
-      found = false;
+      mode = Mode::Tag;
       received = now;
       return;
     }
@@ -34,14 +40,16 @@ public:
     int bearing = int16_t((frame[2] << 8) | frame[3]);
     int distance = (frame[4] << 8) | frame[5];
     if (bearing < -900 || bearing > 900 || (!frame[1] && (bearing || distance))) return;
-    objectMode = tagMode = false;
+    mode = Mode::Color;
     found = frame[1];
     angle = bearing;
     mm = distance;
     received = now;
   }
   int read(int field, uint32_t now, int classId = -1) {
-    if (now - received >= 350) clear();
+    const auto current = status(now).mode;
+    const bool tagMode = current == Mode::Tag, objectMode = current == Mode::Objects;
+    if (field == 20) return current == Mode::Color;
     if (field >= 13) {
       if (field == 13) return objectMode;
       const uint8_t* best = nullptr;
@@ -64,7 +72,7 @@ public:
       if (field == 6) return tagMode && tag.found() ? tag.word(0) : -1;
       return tagMode && tag.poseValid() && field <= 12 ? tag.word(field - 6) : 0;
     }
-    if (!found) return field == 2 ? -1 : 0;
+    if (current != Mode::Color || !found) return field == 2 ? -1 : 0;
     return field == 0 ? 1 : field == 1 ? angle : mm;
   }
 };

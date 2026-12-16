@@ -1,4 +1,7 @@
 #include "CommandProcessor.h"
+#if I2C_SLAVE_MODE
+#include "Amb82Direct.h"
+#endif
 #include "CommChannel.h"
 #include "EncoderHandler.h"
 #include "MotorController.h"
@@ -203,6 +206,7 @@ void jsonTask(void *pvParameters) {
     i2cBridge.checkLink();
 #endif
 
+    webServerHandler.servicePanel();
     // 只有在 Serial 控制模式未啟用時才執行 PROG 模式 loop 指令
     if (!webServerHandler.isSerialMode()) {
       cmdProcessor.executeLoopCommands();
@@ -293,6 +297,12 @@ void serialTask(void *pvParameters) {
                                     : line.substring(comma2 + 1, comma3));
           String param2 = (comma3 == -1) ? "" : line.substring(comma3 + 1);
 
+#if I2C_SLAVE_MODE
+          if (amb82Input::direct() && (param1.toInt() == amb82Input::rxPin ||
+              (type == "US" && param2.toInt() == amb82Input::rxPin))) {
+            Serial.println("amb82_uart_pin_conflict"); continue;
+          }
+#endif
           if (type == "D") {
             int pin = param1.toInt();
             pinMode(pin, INPUT);
@@ -376,6 +386,8 @@ void setup() {
   Serial.println("[初始化] I2C 從機橋接層...");
   uint8_t staMac[6];
   if (esp_read_mac(staMac, ESP_MAC_WIFI_STA) == ESP_OK) i2cBridge.setStaMac(staMac);
+  amb82Input::stored(amb82Input::direct());
+  amb82Direct::begin();
   moduleAddress::active() = moduleAddress::stored();
   i2cBridge.begin(moduleAddress::active(), I2C_SLAVE_SDA_PIN, I2C_SLAVE_SCL_PIN);
   // 依實際結果印。原本無條件印「已啟動」，begin() 失敗也照印 —— 開機日誌看起來
@@ -406,6 +418,7 @@ void setup() {
     cmdProcessor.servicePhase();
     i2cBridge.service();
     i2cBridge.checkLink();
+    webServerHandler.servicePanel();
   });
 
   // 硬體檢測頁的「I2C 從機連線」項目要讀得到橋接統計。用無捕獲 lambda 轉成函式
@@ -476,6 +489,12 @@ void setup() {
   expReportI2cTaskPriority("開機基準");
   Serial.println("[EXP] 共存實驗：EXP REBOOT / EXP WIFI STA <ssid> <pw> / EXP WIFI ON|OFF / EXP PRIO <n> / EXP STATUS");
 #else
+#if !COMPETITION_COMPETITOR
+  static BlocklyFunctions localFunctions;
+  cmdProcessor.setExternalFunctions(&localFunctions);
+  cmdProcessor.loadStoredFunctionTable();
+  cmdProcessor.setProgramServiceHook([](){ webServerHandler.servicePanel(); });
+#endif
   Serial.println("[初始化] Web 伺服器...");
   webServerHandler.begin();
 
@@ -519,6 +538,7 @@ void loop() {
   // 模式下都是常駐的（見 platformio.ini 的 env:esp32dev_i2c 註解）。
   webServerHandler.wifiTick();
 #if I2C_SLAVE_MODE
+  amb82Direct::poll(cmdProcessor, millis());
   static uint32_t lastStaSample = 0;
   const uint32_t now = millis();
   if (now - lastStaSample >= 500) {

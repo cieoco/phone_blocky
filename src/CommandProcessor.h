@@ -16,12 +16,16 @@
 #include "HardwareConfig.h"
 #include "CommandTranslator.h"
 #include "BlocklyFunctions.h"
+#include "LocalPanelInputs.h"
 #include "CommChannel.h"
 #include "ProgramStore.h"
 #include "config.h"
 #include "OledDisplay.h"
 #include "Tcs34725Sensor.h"
 #include "VisionObservation.h"
+#if I2C_SLAVE_MODE
+#include "Amb82Input.h"
+#endif
 #include "ControlTiming.h"
 
 // --- 效能優化：定義指令的枚舉和結構體 ---
@@ -318,9 +322,9 @@ private:
   // PROG 程式跨任務交接：WS / 序列任務把解析結果放進 staging，jsonTask 在迴圈安全點
   // swap 套用。如此「執行中（含長 delay）的 active 向量」永遠只被 jsonTask 單一任務動到，
   // 杜絕「另一核心 clear/realloc 向量 → 執行端持有的參考懸空（use-after-free）」。
-  // 對外功能（Blockly 模組功能契約）。指標由 main.cpp 注入；未接 I2C 的
-  // env（esp32dev）維持 nullptr，所有相關路徑都會安全略過。
+  // I²C 配件板與桌上版面板各自注入本板的公開功能表。
   BlocklyFunctions *externalFunctions_ = nullptr;
+  bool panelDirectoryCurrent_ = true;
   static bool appendDirectoryEntry(JsonObjectConst o, int idx, std::vector<BlocklyFunctions::Declaration> &rows) {
     BlocklyFunctions::Declaration d{};
     d.idx = idx;
@@ -1162,9 +1166,11 @@ private:
     resp["oled_ssd1306_128x32"] = true;
 #if I2C_SLAVE_MODE
     resp["amb82_vision"] = true;
+    resp["amb82_color_fresh"] = true;
     resp["amb82_apriltag"] = true;
     resp["amb82_objects"] = true;
-    resp["amb82_mode_switch"] = true;
+    resp["amb82_mode_switch"] = !amb82Input::direct();
+    resp["amb82_direct"] = amb82Input::direct();
 #endif
     resp["tcs34725"] = true;
     resp["tcs34725_sda"] = TCS34725_SDA_PIN;
@@ -1424,7 +1430,8 @@ private:
 
 public:
 #if I2C_SLAVE_MODE
-  void receiveVision(const uint8_t *frame, int length) {
+  void receiveVision(const uint8_t *frame, int length, bool direct = false) {
+    if (direct != amb82Input::direct()) return;
     portENTER_CRITICAL(&visionMux);
     vision.receive(frame, length, millis());
     portEXIT_CRITICAL(&visionMux);
@@ -1445,8 +1452,14 @@ public:
   void clearVision() {
     portENTER_CRITICAL(&visionMux);
     requestedVisionMode = 0;
-    vision.clear();
+    if (!amb82Input::direct()) vision.clear();
     portEXIT_CRITICAL(&visionMux);
+  }
+  VisionObservation::Status visionStatus() {
+    portENTER_CRITICAL(&visionMux);
+    const auto status = vision.status(millis());
+    portEXIT_CRITICAL(&visionMux);
+    return status;
   }
   int readVision(int field, int classId) {
     portENTER_CRITICAL(&visionMux);
@@ -1530,6 +1543,7 @@ public:
   // 由 I2CSlaveBridge（主迴圈）在控制權換人時呼叫。
   void accessoryOwnerChanged(bool toHost)
   {
+    panelInputs.reset(externalFunctions_);
     if (toHost) {
       pendingSysId.store(SysIdRequest{});
       if (sysIdActive) stopSysId();
@@ -1734,6 +1748,7 @@ public:
     }
     const uint32_t runId = pendingRunId;
     programState.store(0);
+    panelInputs.reset(externalFunctions_);
     const bool wasPhased = phased;
     phased = pendingPhased;
     incomingSetup.swap(pendingSetupCommands);   // 快速搬出，鎖只持有極短時間
@@ -1787,6 +1802,7 @@ public:
     colorErrorReported = false;
 
     // 對外功能表在安全點套用，I2C callback 讀取有版本的描述快照。
+    if (haveDecls || !incomingSetup.empty() || !incomingLoop.empty()) panelDirectoryCurrent_ = haveDecls;
     if (haveDecls && externalFunctions_) {
       const uint8_t n = static_cast<uint8_t>(
           incomingDecls.size() > BlocklyFunctions::kMaxFunctions
@@ -1885,6 +1901,13 @@ public:
   // 反向 include 會造成循環相依。BlocklyFunctions.h 本身無依賴，可安全引用。
   void setI2cOwnershipHook(void (*hook)(bool)) { i2cOwnershipHook = hook; }
 
+  LocalPanelInputs panelInputs;
+  BlocklyFunctions *panelFunctions() { return externalFunctions_; }
+  unsigned panelFunctionCount() const {
+    if (!externalFunctions_ || !panelDirectoryCurrent_) return 0;
+    const unsigned count = externalFunctions_->count();
+    return phased && count > 8 ? 8 : count;
+  }
   void setExternalFunctions(BlocklyFunctions *functions) {
     externalFunctions_ = functions;
     if (externalFunctions_) {
@@ -2044,6 +2067,12 @@ public:
       const bool defaultAnalog = strcmp(key, "gpio") == 0 &&
           (strcmp(test, "analogReading") == 0 || strcmp(type, "analogReading") == 0);
       int pin = doc[key] | (defaultAnalog ? USER_ANALOG_INPUT_PIN : -1);
+#if I2C_SLAVE_MODE
+      if (amb82Input::direct() && (pin == amb82Input::rxPin ||
+          (!doc.containsKey("gpio") && (!strcmp(test,"buttonReading") || !strcmp(type,"buttonReading"))))) {
+        sendError("amb82_uart_pin_conflict"); return;
+      }
+#endif
       if (colorPinsInUse && (pin == TCS34725_SDA_PIN || pin == TCS34725_SCL_PIN)) {
         sendError("tcs_pin_conflict");
         return;
@@ -2689,14 +2718,14 @@ public:
       static const char *const fields[] = {"found", "bearing10", "distanceMm", "tagFresh",
           "tagFound", "tagPoseValid", "tagId", "tagXmm", "tagYmm", "tagZmm",
           "tagRoll10", "tagPitch10", "tagYaw10", "objFresh", "objCount", "objFound",
-          "objClass", "objScore", "objX", "objY"};
+          "objClass", "objScore", "objX", "objY", "colorFresh"};
       expr->auxPin = -1;
       for (unsigned i = 0; i < sizeof(fields)/sizeof(fields[0]); ++i) {
         if (strcmp(field, fields[i]) == 0) { expr->auxPin = i; break; }
       }
       if (expr->auxPin < 0) return nullptr;
       expr->value = -1;
-      if (expr->auxPin >= 13 && obj.containsKey("classId")) {
+      if (expr->auxPin >= 13 && expr->auxPin <= 19 && obj.containsKey("classId")) {
         if (!obj["classId"].is<int>()) return nullptr;
         expr->value = obj["classId"].as<int>();
         if (expr->value < -1 || expr->value >= 80) return nullptr;
@@ -2816,7 +2845,7 @@ public:
   // procedures: [{"name":"…","params":["變數ID",…],"body":[…]}]
   struct ProgramPins {
     bool oled = false, color = false, upstream = false;
-    bool primaryGpio = false, colorGpio = false;
+    bool primaryGpio = false, colorGpio = false, cameraGpio = false, visionRead = false;
 
     void inspect(JsonVariantConst value) {
       if (value.is<JsonArrayConst>()) {
@@ -2825,12 +2854,14 @@ public:
         const char *cmd = value["command"] | "";
         oled |= strncmp(cmd, "oled_", 5) == 0;
         color |= strncmp(cmd, "tcs34725_", 9) == 0;
+        visionRead |= strcmp(cmd, "amb82_vision") == 0;
         upstream |= strncmp(cmd, "blockly_func_", 12) == 0 ||
-                    strcmp(cmd, "amb82_vision") == 0 || strcmp(cmd, "amb82_set_mode") == 0 ||
+                    strcmp(cmd, "amb82_set_mode") == 0 ||
                     value["functions"].size() > 0 || value["phaseKit"] == 1;
         for (const char *key : {"pin", "trigPin", "echoPin"}) {
           if (value[key].isNull()) continue;
           int pin = parseIntOrString(value[key], -1);
+          cameraGpio |= pin == 4;
           primaryGpio |= pin == I2C_SLAVE_SDA_PIN || pin == I2C_SLAVE_SCL_PIN;
           colorGpio |= pin == TCS34725_SDA_PIN || pin == TCS34725_SCL_PIN;
         }
@@ -2838,9 +2869,11 @@ public:
       }
     }
 
-    const char *conflict(bool hasUpstreamBus = false) const {
+    const char *conflict(bool hasUpstreamBus = false, bool direct = false) const {
+      if (direct && cameraGpio) return "amb82_uart_pin_conflict";
+      const bool usesBus = upstream || (visionRead && !direct);
       if (color && colorGpio) return "tcs_pin_conflict";
-      if ((oled && upstream) || ((hasUpstreamBus || upstream || oled) && primaryGpio)) return "i2c_role_conflict";
+      if ((oled && usesBus) || ((hasUpstreamBus || usesBus || oled) && primaryGpio)) return "i2c_role_conflict";
       return nullptr;
     }
   };
@@ -2852,7 +2885,11 @@ public:
     ProgramPins pins;
     pins.inspect(doc.as<JsonVariantConst>());
     if (parsedPins) *parsedPins = pins;
+#if I2C_SLAVE_MODE
+    lastParseError = pins.conflict(i2cOwnershipHook != nullptr, amb82Input::direct());
+#else
     lastParseError = pins.conflict(i2cOwnershipHook != nullptr);
+#endif
     if (lastParseError) return false;
     std::vector<BlocklyFunctions::Declaration> scratch;
     if (!readDirectory(doc["functions"], declarations ? *declarations : scratch)) {
@@ -3136,6 +3173,7 @@ public:
           }
         } else if (strcmp(commandStr, "amb82_set_mode") == 0) {
 #if I2C_SLAVE_MODE
+          if (amb82Input::direct()) { lastParseError = "amb82_uart_rx_only"; return false; }
           const char *mode = jsonObj["mode"] | "";
           if (!strcmp(mode, "color")) cmd.value = 1;
           else if (!strcmp(mode, "apriltag")) cmd.value = 2;
