@@ -18,7 +18,7 @@
 </head>
 
 <body>
-  <div class="container">
+  <div class="container settings-card">
     <div class="header"
       style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
       <h2 style="margin: 0; flex: 1; text-align: center;">📡 連線與板子設定</h2>
@@ -88,16 +88,21 @@
     </form>
   </div>
 
-  <section id="visionSourcePanel" hidden>
-    <h2>AMB82 辨識資料來源</h2>
-    <p>主控轉送可供多塊板共用相機。直連可單獨使用 Blockly 配件板，模式在相機上切換。</p>
-    <p>直連時拔除 GPIO4 的 LEGO 按鈕，將相機 D21（TX）接 J104 第 2 腳（GPIO4），GND 接 J104 第 1 腳。使用 3.3 V 訊號，兩板各自供電。</p>
-    <p id="visionActive"></p>
-    <form id="visionSourceForm"><label>下次開機使用
-      <select name="source"><option value="host">主控 I²C 轉送</option><option value="uart">相機 UART 直連</option></select></label>
-      <label>管理密碼 <input type="password" name="adminPassword" required></label>
+  <section id="visionSourcePanel" class="container settings-card" hidden>
+    <h3 class="card-title">📷 AMB82 辨識資料來源</h3>
+    <div class="info-box">
+      <p>主控轉送可供多塊板共用相機。直連可單獨使用 Blockly 配件板，模式在相機上切換。</p>
+      <p>直連時拔除 GPIO4 的 LEGO 按鈕，將相機 D21（TX）接 J104 第 2 腳（GPIO4），GND 接 J104 第 1 腳。使用 3.3 V 訊號，兩板各自供電。</p>
+    </div>
+    <p id="visionActive" class="card-status"></p>
+    <form id="visionSourceForm">
+      <label for="visionSource">下次開機使用：</label>
+      <select id="visionSource" name="source"><option value="host">主控 I²C 轉送</option><option value="uart">相機 UART 直連</option></select>
+      <label for="visionAdminPassword">管理密碼：</label>
+      <input id="visionAdminPassword" type="password" name="adminPassword" placeholder="請輸入管理密碼" required>
       <button type="submit">儲存來源</button>
-    </form><p id="visionNotice" role="status"></p>
+    </form>
+    <p id="visionNotice" class="card-result" role="status"></p>
   </section>
   <script>
     (async function () {
@@ -123,12 +128,20 @@
       try { await refresh(); } catch { /* Other board profiles omit this setting. */ }
     })();
   </script>
-  <section id="moduleAddressPanel" hidden>
-    <h2>Blockly I²C 位址</h2><p>每塊板單獨供電設定，確認位址後再並接。二板直驅主控請選 0x36。</p>
-    <p id="moduleAddressState"></p>
-    <form id="moduleAddressForm"><label>下次開機位址 <select name="address"></select></label>
-      <label>管理密碼 <input name="adminPassword" type="password" required></label>
-      <button type="submit">儲存位址</button></form><p id="moduleAddressResult" role="status"></p>
+  <section id="moduleAddressPanel" class="container settings-card" hidden>
+    <h3 class="card-title">🔌 Blockly I²C 位址</h3>
+    <div class="info-box">
+      <p>每塊板單獨供電設定，確認位址後再並接。二板直驅主控請選 0x36。</p>
+    </div>
+    <p id="moduleAddressState" class="card-status"></p>
+    <form id="moduleAddressForm">
+      <label for="moduleAddress">下次開機位址：</label>
+      <select id="moduleAddress" name="address"></select>
+      <label for="moduleAdminPassword">管理密碼：</label>
+      <input id="moduleAdminPassword" name="adminPassword" type="password" placeholder="請輸入管理密碼" required>
+      <button type="submit">儲存位址</button>
+    </form>
+    <p id="moduleAddressResult" class="card-result" role="status"></p>
   </section>
   <script>
     (async function setupModuleAddress() {
