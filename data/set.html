@@ -18,7 +18,7 @@
 </head>
 
 <body>
-  <div class="container">
+  <div class="container settings-card">
     <div class="header"
       style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
       <h2 style="margin: 0; flex: 1; text-align: center;">📡 連線與板子設定</h2>
@@ -88,50 +88,53 @@
     </form>
   </div>
 
-  <section id="moduleAddressPanel" hidden>
-    <h2>Blockly I²C 位址</h2><p>每塊板單獨供電設定，確認位址後再並接。二板直驅主控請選 0x36。</p>
-    <p id="moduleAddressState"></p>
-    <form id="moduleAddressForm"><label>下次開機位址 <select name="address"></select></label>
-      <label>管理密碼 <input name="adminPassword" type="password" required></label>
-      <button type="submit">儲存位址</button></form><p id="moduleAddressResult" role="status"></p>
+  <section id="moduleAddressPanel" class="container settings-card" hidden>
+    <h3 class="card-title">🔌 Blockly I²C 位址</h3>
+    <div class="info-box">
+      <p>每塊板單獨供電設定，確認位址後再並接。二板直驅主控請選 0x36。</p>
+    </div>
+    <p id="moduleAddressState" class="card-status"></p>
+    <form id="moduleAddressForm">
+      <label for="moduleAddress">下次開機位址：</label>
+      <select id="moduleAddress" name="address"></select>
+      <label for="moduleAdminPassword">管理密碼：</label>
+      <input id="moduleAdminPassword" name="adminPassword" type="password" placeholder="請輸入管理密碼" required>
+      <button type="submit">儲存位址</button>
+    </form>
+    <p id="moduleAddressResult" class="card-result" role="status"></p>
   </section>
   <style>
-    #amb82DirectPanel {text-align:left; line-height:1.55; margin:2rem 0;}
-    #amb82DirectPanel h2 {font-size:1.35rem; margin-bottom:.5rem;}
-    #amb82DirectPanel select {display:block; width:100%; padding:.65rem; font:inherit;}
-    #amb82DirectForm {gap:.75rem;}
-    #amb82DirectForm > div {background:#edf3ff; padding:.8rem; border-radius:10px;}
-    #amb82DirectForm p {margin:0;}
-    #amb82DirectForm div p {font-weight:600; margin-bottom:.35rem;}
-    #amb82DirectForm strong {color:#922f21;}
+    /* Wiring diagrams reuse the card's info box; the warning stays red. */
+    #amb82DirectForm .info-box p {font-weight:600; margin-bottom:.35rem;}
+    #amb82DirectForm .card-warning {margin:0; color:#922f21; font-weight:600; text-align:left; line-height:1.5;}
   </style>
-  <section id="amb82DirectPanel" hidden>
-    <h2>AMB82 Mini 辨識來源</h2>
-    <p id="amb82DirectState" role="status"></p>
+  <section id="amb82DirectPanel" class="container settings-card" hidden>
+    <h3 class="card-title">📷 AMB82 Mini 辨識來源</h3>
+    <p id="amb82DirectState" class="card-status" role="status"></p>
     <form id="amb82DirectForm">
-      <label>下次開機使用
-        <select name="on">
-          <option value="0">主控轉送（多板共用）</option>
-          <option value="1">UART 直連（單板使用）</option>
-        </select>
-      </label>
-      <div id="ambRelay">
+      <label for="amb82DirectSource">下次開機使用：</label>
+      <select id="amb82DirectSource" name="on">
+        <option value="0">主控轉送（多板共用）</option>
+        <option value="1">UART 直連（單板使用）</option>
+      </select>
+      <div id="ambRelay" class="info-box">
         <p>相機 ↔ 主控 ↔ 多塊 Blockly</p>
         AMB82 D21 → 主控 GPIO34<br>主控 GPIO25 → AMB82 D22<br>
         主控與 Blockly 共接 I²C SDA、SCL。由主控指定讀取板和一塊模式控制板。
       </div>
-      <div id="ambOff" hidden>此韌體關閉直連後不接收相機資料。多板共用請使用 I²C 從機版。</div>
-      <div id="ambDirect" hidden>
+      <div id="ambOff" class="info-box" hidden>此韌體關閉直連後不接收相機資料。多板共用請使用 I²C 從機版。</div>
+      <div id="ambDirect" class="info-box" hidden>
         <p>相機 ↔ 單塊 Blockly</p>
         AMB82 D21 → Blockly GPIO<span id="ambRx">32</span><br>
         Blockly GPIO<span id="ambTx">26</span> → AMB82 D22<br>
         兩腳由相機專用。此板不接收主控轉送的辨識結果，主控也無法透過此板管理相機。
       </div>
-      <p><strong>先斷電再改線，全部共地，使用 3.3 V 邏輯。D22 只能接一個 TX，禁止同時接主控和 Blockly。</strong></p>
-      <label>管理密碼 <input name="adminPassword" type="password" required></label>
+      <p class="card-warning">⚠️ 先斷電再改線，全部共地，使用 3.3 V 邏輯。D22 只能接一個 TX，禁止同時接主控和 Blockly。</p>
+      <label for="amb82DirectPassword">管理密碼：</label>
+      <input id="amb82DirectPassword" name="adminPassword" type="password" placeholder="請輸入管理密碼" required>
       <button type="submit">儲存來源</button>
     </form>
-    <p id="amb82DirectResult" role="status"></p>
+    <p id="amb82DirectResult" class="card-result" role="status"></p>
   </section>
   <script>
     (async function setupAmb82Direct() {
