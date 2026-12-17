@@ -3,17 +3,6 @@
    <statement name="SETUP_BODY">
    <block type="amb82_set_mode">
      <field name="MODE">apriltag</field>
-     <next>
-     <block type="variables_set">
-       <comment pinned="false" h="92" w="260">停車時相機到標籤的 Z（mm）；先用捲尺校正 Z</comment>
-       <field name="VAR">目標距離</field>
-       <value name="VALUE">
-       <block type="math_number">
-         <field name="NUM">300</field>
-       </block>
-       </value>
-     </block>
-     </next>
    </block>
    </statement>
    <next>
@@ -37,25 +26,14 @@
        </value>
        <statement name="DO0">
        <block type="variables_set">
-         <field name="VAR">距離差</field>
+         <field name="VAR">上次看到</field>
          <value name="VALUE">
-         <block type="math_arithmetic">
-           <field name="OP">MINUS</field>
-           <value name="A">
-           <block type="amb82_apriltag">
-             <field name="FIELD">tagZmm</field>
-           </block>
-           </value>
-           <value name="B">
-           <block type="variables_get">
-             <field name="VAR">目標距離</field>
-           </block>
-           </value>
+         <block type="arduino_millis">
          </block>
          </value>
          <next>
          <block type="variables_set">
-           <comment pinned="false" h="92" w="260">每 10 mm 給 1%，-20～35%</comment>
+           <comment pinned="false" h="92" w="260">300=停車Z(mm)，推不動把4改小</comment>
            <field name="VAR">前進</field>
            <value name="VALUE">
            <block type="math_constrain">
@@ -63,32 +41,41 @@
              <block type="math_arithmetic">
                <field name="OP">DIVIDE</field>
                <value name="A">
-               <block type="variables_get">
-                 <field name="VAR">距離差</field>
+               <block type="math_arithmetic">
+                 <field name="OP">MINUS</field>
+                 <value name="A">
+                 <block type="amb82_apriltag">
+                   <field name="FIELD">tagZmm</field>
+                 </block>
+                 </value>
+                 <value name="B">
+                 <shadow type="math_number">
+                   <field name="NUM">300</field>
+                 </shadow>
+                 </value>
                </block>
                </value>
                <value name="B">
                <shadow type="math_number">
-                 <field name="NUM">10</field>
+                 <field name="NUM">4</field>
                </shadow>
                </value>
              </block>
              </value>
              <value name="LOW">
              <shadow type="math_number">
-               <field name="NUM">-20</field>
+               <field name="NUM">-30</field>
              </shadow>
              </value>
              <value name="HIGH">
              <shadow type="math_number">
-               <field name="NUM">35</field>
+               <field name="NUM">30</field>
              </shadow>
              </value>
            </block>
            </value>
            <next>
            <block type="variables_set">
-             <comment pinned="false" h="92" w="260">X 正＝標籤偏右就右轉；轉反了把 8 改 -8</comment>
              <field name="VAR">轉向</field>
              <value name="VALUE">
              <block type="math_constrain">
@@ -119,77 +106,6 @@
                </value>
              </block>
              </value>
-             <next>
-             <block type="controls_if">
-               <comment pinned="false" h="92" w="260">距離差 ±30 mm 內停車，會抖就放寬</comment>
-               <value name="IF0">
-               <block type="logic_compare">
-                 <field name="OP">LTE</field>
-                 <value name="A">
-                 <block type="math_abs">
-                   <value name="VALUE">
-                   <block type="variables_get">
-                     <field name="VAR">距離差</field>
-                   </block>
-                   </value>
-                 </block>
-                 </value>
-                 <value name="B">
-                 <block type="math_number">
-                   <field name="NUM">30</field>
-                 </block>
-                 </value>
-               </block>
-               </value>
-               <statement name="DO0">
-               <block type="motor_stop">
-                 <field name="MOTOR">0</field>
-               </block>
-               </statement>
-               <statement name="ELSE">
-               <block type="motor_pwm">
-                 <field name="MOTOR">3</field>
-                 <field name="DIRECTION">FORWARD</field>
-                 <value name="PWM">
-                 <block type="math_arithmetic">
-                   <field name="OP">ADD</field>
-                   <value name="A">
-                   <block type="variables_get">
-                     <field name="VAR">前進</field>
-                   </block>
-                   </value>
-                   <value name="B">
-                   <block type="variables_get">
-                     <field name="VAR">轉向</field>
-                   </block>
-                   </value>
-                 </block>
-                 </value>
-                 <next>
-                 <block type="motor_pwm">
-                   <field name="MOTOR">4</field>
-                   <field name="DIRECTION">FORWARD</field>
-                   <value name="PWM">
-                   <block type="math_arithmetic">
-                     <field name="OP">MINUS</field>
-                     <value name="A">
-                     <block type="variables_get">
-                       <field name="VAR">前進</field>
-                     </block>
-                     </value>
-                     <value name="B">
-                     <block type="variables_get">
-                       <field name="VAR">轉向</field>
-                     </block>
-                     </value>
-                   </block>
-                   </value>
-                 </block>
-                 </next>
-               </block>
-               </statement>
-             </block>
-             </next>
            </block>
            </next>
          </block>
@@ -197,34 +113,137 @@
        </block>
        </statement>
        <statement name="ELSE">
+       <block type="controls_if">
+         <comment pinned="false" h="76" w="260">0.3秒沒看到就原地找</comment>
+         <value name="IF0">
+         <block type="logic_compare">
+           <field name="OP">GT</field>
+           <value name="A">
+           <block type="math_arithmetic">
+             <field name="OP">MINUS</field>
+             <value name="A">
+             <block type="arduino_millis">
+             </block>
+             </value>
+             <value name="B">
+             <block type="variables_get">
+               <field name="VAR">上次看到</field>
+             </block>
+             </value>
+           </block>
+           </value>
+           <value name="B">
+           <block type="math_number">
+             <field name="NUM">300</field>
+           </block>
+           </value>
+         </block>
+         </value>
+         <statement name="DO0">
+         <block type="variables_set">
+           <field name="VAR">前進</field>
+           <value name="VALUE">
+           <block type="math_number">
+             <field name="NUM">0</field>
+           </block>
+           </value>
+           <next>
+           <block type="variables_set">
+             <field name="VAR">轉向</field>
+             <value name="VALUE">
+             <block type="math_number">
+               <field name="NUM">22</field>
+             </block>
+             </value>
+           </block>
+           </next>
+         </block>
+         </statement>
+       </block>
+       </statement>
+       <next>
        <block type="motor_pwm">
+         <comment pinned="false" h="76" w="260">往後走就兩輪都改反轉</comment>
          <field name="MOTOR">3</field>
          <field name="DIRECTION">FORWARD</field>
          <value name="PWM">
-         <shadow type="math_number">
-           <field name="NUM">18</field>
-         </shadow>
+         <block type="math_arithmetic">
+           <field name="OP">ADD</field>
+           <value name="A">
+           <block type="variables_get">
+             <field name="VAR">前進</field>
+           </block>
+           </value>
+           <value name="B">
+           <block type="variables_get">
+             <field name="VAR">轉向</field>
+           </block>
+           </value>
+         </block>
          </value>
          <next>
          <block type="motor_pwm">
            <field name="MOTOR">4</field>
-           <field name="DIRECTION">BACKWARD</field>
+           <field name="DIRECTION">FORWARD</field>
            <value name="PWM">
-           <shadow type="math_number">
-             <field name="NUM">18</field>
-           </shadow>
+           <block type="math_arithmetic">
+             <field name="OP">MINUS</field>
+             <value name="A">
+             <block type="variables_get">
+               <field name="VAR">前進</field>
+             </block>
+             </value>
+             <value name="B">
+             <block type="variables_get">
+               <field name="VAR">轉向</field>
+             </block>
+             </value>
+           </block>
            </value>
+           <next>
+           <block type="plot_print">
+             <field name="SERIES">z</field>
+             <field name="UNIT">mm</field>
+             <value name="VALUE">
+             <block type="amb82_apriltag">
+               <field name="FIELD">tagZmm</field>
+             </block>
+             </value>
+             <next>
+             <block type="plot_print">
+               <field name="SERIES">前進</field>
+               <field name="UNIT">%</field>
+               <value name="VALUE">
+               <block type="variables_get">
+                 <field name="VAR">前進</field>
+               </block>
+               </value>
+               <next>
+               <block type="plot_print">
+                 <field name="SERIES">轉向</field>
+                 <field name="UNIT">%</field>
+                 <value name="VALUE">
+                 <block type="variables_get">
+                   <field name="VAR">轉向</field>
+                 </block>
+                 </value>
+                 <next>
+                 <block type="arduino_delay">
+                   <value name="DELAY_TIME">
+                   <shadow type="math_number">
+                     <field name="NUM">50</field>
+                   </shadow>
+                   </value>
+                 </block>
+                 </next>
+               </block>
+               </next>
+             </block>
+             </next>
+           </block>
+           </next>
          </block>
          </next>
-       </block>
-       </statement>
-       <next>
-       <block type="arduino_delay">
-         <value name="DELAY_TIME">
-         <shadow type="math_number">
-           <field name="NUM">50</field>
-         </shadow>
-         </value>
        </block>
        </next>
      </block>
