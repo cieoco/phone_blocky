@@ -714,6 +714,12 @@ public:
     Student::attach(server,ws);
 #else
     panelSocket.begin(server);
+    // competition_client.js polls this every 100 ms until it sees 404. Without an
+    // explicit route the static handler answered 500 after four failed LittleFS
+    // lookups and four error log lines, so the poll never stopped.
+    server.on("/api/competition/state", HTTP_GET, [](AsyncWebServerRequest *request) {
+      request->send(404, "text/plain", "competition disabled");
+    });
 #endif
     // 靜態檔案服務
     server.serveStatic("/", LittleFS, "/")
