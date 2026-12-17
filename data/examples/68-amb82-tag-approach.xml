@@ -114,7 +114,7 @@
        </statement>
        <statement name="ELSE">
        <block type="controls_if">
-         <comment pinned="false" h="76" w="260">0.3秒沒看到就原地找</comment>
+         <comment pinned="false" h="76" w="260">1秒沒看到就原地找</comment>
          <value name="IF0">
          <block type="logic_compare">
            <field name="OP">GT</field>
@@ -134,7 +134,7 @@
            </value>
            <value name="B">
            <block type="math_number">
-             <field name="NUM">300</field>
+             <field name="NUM">1000</field>
            </block>
            </value>
          </block>

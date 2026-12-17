@@ -20,8 +20,8 @@ module.exports = {
         d.setVar('前進', d.constrain(d.div(d.sub(tag('tagZmm'), 300), 4), -30, 30))),
       d.setVar('轉向', d.constrain(d.div(tag('tagXmm'), 8), -20, 20))
     ], [
-      d.note('0.3秒沒看到就原地找',
-        d.ifThen(d.gt(d.sub(d.millis(), v('上次看到')), 300), [d.setVar('前進', 0), d.setVar('轉向', 22)]))
+      d.note('1秒沒看到就原地找',
+        d.ifThen(d.gt(d.sub(d.millis(), v('上次看到')), 1000), [d.setVar('前進', 0), d.setVar('轉向', 22)]))
     ]),
     d.note('往後走就兩輪都改反轉', d.pwm(3, 'FORWARD', d.add(v('前進'), v('轉向')))),
     d.pwm(4, 'FORWARD', d.sub(v('前進'), v('轉向'))),
