@@ -1408,10 +1408,12 @@
       else if (data.type === 'i2cStatus') {
         handleI2cStatus(data);
       }
-      else if (data.type === 'error') {
+      else if (data.type === 'error' || data.ok === false) {
         // 韌體明確拒絕（例如輸出腳位不在白名單）時要讓人看得到，不要只留在 console
-        appendLog('outputStatus', `❌ 韌體回報錯誤：${data.error || data.message || '未知'}`);
-        logRun(`❌ 韌體回報錯誤：${data.error || data.message || '未知'}`);
+        const code = data.err || data.error || data.message || '未知';
+        const reason = code === 'amb82_uart_conflict' ? 'AMB82 直連正在使用 GPIO32／26。請到設定頁關閉直連並重新上電，再測試這兩腳。' : code;
+        appendLog('outputStatus', `❌ 韌體回報錯誤：${reason}`);
+        logRun(`❌ 韌體回報錯誤：${reason}`);
       }
     }
 
