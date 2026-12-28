@@ -33,30 +33,35 @@ int main() {
   for (uint32_t base : {1000u, 0xfffffe00u}) {   // 含 millis 歸零
     Rig r; uint32_t t = base;
     r.run(t); assert(!r.frames);                 // 沒人開車時不送、不碰馬達
-    assert(r.c.drive(1, 50, 0, 1, 1, t));        // 左右輪不可同一顆
-    assert(!r.c.drive(1, 50, 0, 1, -2, t)); r.run(t);
+    assert(r.c.leftMotor() == -3 && r.c.rightMotor() == -4);   // 預設
+    assert(r.c.configure(0, 1, -1) && r.c.configure(0, 5, 1) && r.c.configure(0, 0, 1));   // 左右輪不可同一顆
+    assert(r.c.configure(1, 1, -2));             // 沒在控制的手機不能改
+    assert(!r.c.configure(0, 1, -2));            // 開機載入
+    assert(!r.c.drive(1, 50, 0, t)); r.run(t);
     assert(r.motor[1] == 0 && !(r.flags & 1));   // 必須先放開搖桿
-    assert(!r.c.drive(1, 0, 0, 1, -2, t += 50)); r.run(t);
-    assert(!r.c.drive(1, 50, 30, 1, -2, t += 50)); r.run(t);
+    assert(!r.c.drive(1, 0, 0, t += 50)); r.run(t);
+    assert(!r.c.drive(1, 50, 30, t += 50)); r.run(t);
     assert(r.motor[1] == 20 && r.motor[2] == -80 && r.flags == 1);
     assert(r.forward == 63 && r.turn == 38);     // 標籤來自實際輪速，反向設定不影響
-    assert(r.c.drive(2, 0, 0, 1, 2, t));         // 第二支手機不能搶
+    assert(r.c.drive(2, 0, 0, t));         // 第二支手機不能搶
     assert(r.c.record(2, true, true, t) && r.c.record(1, true, false, t));
     assert(!r.c.record(1, true, true, t)); r.run(t += 20); assert(r.flags == 3);
 
     // 值不變時每 50 ms 一筆。
     const int before = r.frames;
-    for (int i = 0; i < 40; ++i) { t += 10; r.c.drive(1, 50, 30, 1, -2, t); r.run(t); }
+    for (int i = 0; i < 40; ++i) { t += 10; r.c.drive(1, 50, 30, t); r.run(t); }
     assert(r.frames - before == 8);
 
     // 換馬達：舊的停下，且要重新放開搖桿。
-    r.c.drive(1, 50, 30, 3, 4, t += 10); r.run(t); r.run(t += 50);
+    assert(!r.c.configure(1, 3, 4, false) && r.c.leftMotor() == 1);   // 只檢查，不套用
+    assert(r.c.configure(2, 3, 4) && !r.c.configure(1, 3, 4));
+    r.c.drive(1, 50, 30, t += 10); r.run(t); r.run(t += 50);
     assert(!r.motor[1] && !r.motor[2] && !r.motor[3] && !r.motor[4]);
-    r.c.drive(1, 0, 0, 3, 4, t); r.c.drive(1, 50, 0, 3, 4, t); r.run(t += 50);
+    r.c.drive(1, 0, 0, t); r.c.drive(1, 50, 0, t); r.run(t += 50);
     assert(r.motor[3] == 50 && r.motor[4] == 50 && r.c.recording());
 
     // 499 ms 還在開，500 ms 停車並取消錄影；之後仍送「未駕駛、未錄影」，3 秒後安靜。
-    r.c.drive(1, 50, 0, 3, 4, t); const uint32_t last = t;
+    r.c.drive(1, 50, 0, t); const uint32_t last = t;
     r.run(last + 499); assert(r.motor[3] == 50 && r.c.recording());
     r.run(last + 500); assert(!r.motor[3] && !r.motor[4] && !r.c.recording());
     r.run(last + 520); assert(r.flags == 0 && r.forward == 0 && r.c.notice() == Notice::Lost);
@@ -65,13 +70,13 @@ int main() {
 
     // 恢復連線時搖桿仍推著：不動也不自動恢復錄影，放開後才能再開。
     t = last + 4000;
-    r.c.drive(1, 50, 0, 3, 4, t); r.run(t); assert(!r.motor[3] && !(r.flags & 2));
-    r.c.drive(1, 0, 0, 3, 4, t += 50); r.c.drive(1, 50, 0, 3, 4, t); r.run(t); assert(r.motor[3] == 50);
+    r.c.drive(1, 50, 0, t); r.run(t); assert(!r.motor[3] && !(r.flags & 2));
+    r.c.drive(1, 0, 0, t += 50); r.c.drive(1, 50, 0, t); r.run(t); assert(r.motor[3] == 50);
 
     // 停車命令：停止錄影，放開前不動。
     r.c.record(1, true, true, t); r.c.halt(); r.run(t += 20); assert(!r.motor[3] && !r.flags);
-    r.c.drive(1, 50, 0, 3, 4, t); r.run(t += 50); assert(!r.motor[3] && r.c.notice() == Notice::Halted);
-    r.c.drive(1, 0, 0, 3, 4, t); r.c.drive(1, 50, 0, 3, 4, t); r.run(t += 50); assert(r.motor[3] == 50);
+    r.c.drive(1, 50, 0, t); r.run(t += 50); assert(!r.motor[3] && r.c.notice() == Notice::Halted);
+    r.c.drive(1, 0, 0, t); r.c.drive(1, 50, 0, t); r.run(t += 50); assert(r.motor[3] == 50);
 
     // 相機錯誤：剛按下時忽略舊狀態，之後取消錄影，車子照開。
     r.c.record(1, true, true, t); r.c.cameraError(t + 1499); assert(r.c.recording());
@@ -79,12 +84,15 @@ int main() {
 
     // 積木程式開始或主控接手：停車並放棄控制。
     r.run(t += 50, true); assert(!r.motor[3] && !r.motor[4] && !r.c.owner());
-    assert(r.c.drive(1, 0, 0, 3, 4, t)); r.run(t += 50);
-    assert(!r.c.drive(2, 0, 0, 3, 4, t));        // 換人
-    r.c.drive(2, 40, 0, 3, 4, t); r.run(t += 50); assert(r.motor[3] == 40);
+    assert(r.c.drive(1, 0, 0, t)); r.run(t += 50);
+    assert(!r.c.drive(2, 0, 0, t));        // 換人
+    r.c.drive(2, 40, 0, t); r.run(t += 50); assert(r.motor[3] == 40);
     r.c.disconnected(1); r.run(t += 20); assert(r.motor[3] == 40);
     r.c.disconnected(2); r.run(t += 1); assert(!r.motor[3] && !r.motor[4]);
   }
+
+  char wl[driverelay::kLine]; driverelay::formatWheels(-3, -4, wl);
+  assert(!memcmp(wl, "@WFDFC000000", 12) && wl[14] == '\n');
 
   // 相機回報
   driverelay::RecorderParser p; driverelay::RecorderStatus s;

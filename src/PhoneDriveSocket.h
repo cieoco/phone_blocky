@@ -1,6 +1,7 @@
 #pragma once
 #include <ESPAsyncWebServer.h>
 #include <mutex>
+#include <nvs.h>
 #include "Amb82Direct.h"
 #include "CommandProcessor.h"
 #include "PhoneDrive.h"
@@ -9,7 +10,8 @@
 // 手機開車頁 http://<板子>/drive 與 /drive-ws。
 // 網頁放在韌體內，更新韌體即可使用，不必重燒 LittleFS。
 // 網路 callback 只更新命令；馬達與駕駛值由 jsonTask 呼叫 service() 輸出。
-// 文字命令：D,前進,轉向,左輪馬達,右輪馬達（約每 50 ms）、R 開始錄影、S 停止錄影、E 停車。
+// 輪子設定存在 NVS（namespace "phonedrive"、key "wheels"），所有手機共用。
+// 文字命令：D,前進,轉向（約每 50 ms）、M,左輪馬達,右輪馬達（負號為反向，存檔）、R 開始錄影、S 停止錄影、E 停車。
 class PhoneDriveSocket {
   static constexpr int kPeers = 4;
   struct Peer { uint32_t id = 0, seenAt = 0, repliedAt = 0; };
@@ -22,6 +24,37 @@ class PhoneDriveSocket {
   Peer *peer(uint32_t id) {
     for (auto &p : peers_) if (p.id == id) return &p;
     return nullptr;
+  }
+  static bool readWheels(int &left, int &right) {
+    nvs_handle_t handle;
+    if (nvs_open("phonedrive", NVS_READONLY, &handle) != ESP_OK) return false;
+    uint16_t value = 0;
+    const esp_err_t err = nvs_get_u16(handle, "wheels", &value);
+    nvs_close(handle);
+    if (err != ESP_OK) return false;
+    left = int8_t(value >> 8);
+    right = int8_t(value & 255);
+    return phonedrive::validMotors(left, right);
+  }
+  static bool saveWheels(int left, int right) {
+    int l, r;
+    if (readWheels(l, r) && l == left && r == right) return true;
+    nvs_handle_t handle;
+    if (nvs_open("phonedrive", NVS_READWRITE, &handle) != ESP_OK) return false;
+    const bool ok = nvs_set_u16(handle, "wheels", uint16_t(uint8_t(left) << 8 | uint8_t(right))) == ESP_OK &&
+                    nvs_commit(handle) == ESP_OK;
+    nvs_close(handle);
+    return ok && readWheels(l, r) && l == left && r == right;   // 讀回確認
+  }
+  // 先確認可以改，再存檔，成功後才套用。存檔時不持有鎖，不擋住馬達輸出。
+  const char *configure(uint32_t client, int left, int right) {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (const char *error = drive_.configure(client, left, right, false)) return error;
+    }
+    if (!saveWheels(left, right)) return "save";
+    std::lock_guard<std::mutex> lock(mutex_);
+    return drive_.configure(client, left, right);
   }
   void connected(AsyncWebSocketClient *client, uint32_t now) {
     Peer *slot = peer(0);
@@ -53,10 +86,13 @@ class PhoneDriveSocket {
     driverelay::RecorderStatus camera;
     const bool online = amb82direct::recorder(camera);
     int forward, turn, left, right, used = 0;
-    {
+    if (sscanf(text, "M,%d,%d%n", &left, &right, &used) == 2 && !text[used]) {
+      error = configure(client->id(), left, right);
+    } else {
+      used = 0;
       std::lock_guard<std::mutex> lock(mutex_);
-      if (sscanf(text, "D,%d,%d,%d,%d%n", &forward, &turn, &left, &right, &used) == 4 && !text[used]) {
-        error = drive_.drive(client->id(), forward, turn, left, right, now);
+      if (sscanf(text, "D,%d,%d%n", &forward, &turn, &used) == 2 && !text[used]) {
+        error = drive_.drive(client->id(), forward, turn, now);
       } else if (!strcmp(text, "R")) {
         error = drive_.record(client->id(), true, online, now);
       } else if (!strcmp(text, "S")) {
@@ -71,14 +107,15 @@ class PhoneDriveSocket {
     p->repliedAt = now;
     if (client->queueIsFull()) return;
     const uint32_t age = now - amb82direct::stats().lastFrameMs;
-    char json[288];
+    char json[320];
     std::lock_guard<std::mutex> lock(mutex_);
     const auto w = drive_.wheels();
     snprintf(json, sizeof json,
-             "{\"error\":\"%s\",\"why\":\"%s\",\"mine\":%s,\"armed\":%s,\"notice\":%u,\"left\":%d,\"right\":%d,"
+             "{\"error\":\"%s\",\"why\":\"%s\",\"mine\":%s,\"armed\":%s,\"notice\":%u,\"left\":%d,\"right\":%d,\"lm\":%d,\"rm\":%d,"
              "\"rec\":%s,\"link\":%s,\"vision\":%s,\"camera\":%s,\"card\":%u,\"drive\":%u,\"fault\":%u,\"run\":%u,\"photos\":%u}",
              error ? error : "", blockedBy_ ? blockedBy_ : "", drive_.owner() == client->id() ? "true" : "false",
              drive_.armed() ? "true" : "false", unsigned(drive_.notice()), w.left, w.right,
+             drive_.leftMotor(), drive_.rightMotor(),
              drive_.recording() ? "true" : "false", amb82direct::ready() ? "true" : "false",
              amb82direct::stats().frames && age < amb82direct::kRecognitionQuietMs ? "true" : "false",
              online ? "true" : "false", camera.card, camera.drive, camera.error, camera.run, camera.photos);
@@ -87,6 +124,8 @@ class PhoneDriveSocket {
 
 public:
   void begin(AsyncWebServer &server) {
+    int left, right;
+    if (readWheels(left, right)) drive_.configure(0, left, right);
     ws_.onEvent([this](AsyncWebSocket *, AsyncWebSocketClient *client, AwsEventType event,
                        void *arg, uint8_t *data, size_t len) {
       const uint32_t now = millis();
@@ -117,6 +156,7 @@ public:
     driverelay::RecorderStatus camera;
     const bool online = amb82direct::recorder(camera);
     phonedrive::Output out;
+    int left, right;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       const uint32_t now = millis();
@@ -124,10 +164,12 @@ public:
       if (online && camera.card == 4) drive_.cameraError(now);
       blockedBy_ = blocked;
       out = drive_.tick(now, blocked != nullptr);
+      left = drive_.leftMotor();
+      right = drive_.rightMotor();
       proc.setPhoneDriving(drive_.owner() != 0);
     }
     for (int i = 0; i < 2; ++i) if (out.stop[i]) proc.i2cSetPwm(out.stop[i], 0);
     for (int i = 0; i < 2; ++i) if (out.motor[i]) proc.i2cSetPwm(out.motor[i], out.duty[i]);
-    if (out.send) amb82direct::queueDrive(out.packet, sizeof out.packet);
+    if (out.send) amb82direct::queueDrive(out.packet, sizeof out.packet, left, right);
   }
 };

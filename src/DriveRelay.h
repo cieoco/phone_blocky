@@ -36,6 +36,15 @@ inline void format(const uint8_t *bytes, char *out) {
   out[kLine - 1] = '\n';
 }
 
+// 接在 "@D" 後面送出目前的輪子設定，讓錄影程式記在標籤裡："@W" + 12 個十六進位字元 + LF。
+// 六個 bytes：左輪馬達、右輪馬達（int8，負號代表反向）、三個 0、CRC-8/ATM。
+inline void formatWheels(int left, int right, char *out) {
+  uint8_t bytes[kBytes] = {uint8_t(int8_t(left)), uint8_t(int8_t(right)), 0, 0, 0, 0};
+  bytes[kBytes - 1] = crc8(bytes, kBytes - 1);
+  format(bytes, out);
+  out[1] = 'W';
+}
+
 // 只留最新一筆。跨工作使用時由呼叫端加鎖。
 class Slot {
 public:

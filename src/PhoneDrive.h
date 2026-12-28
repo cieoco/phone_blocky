@@ -17,6 +17,8 @@ constexpr uint32_t kChangeFrameMs = 20;   // 值有變化時可提早送
 constexpr uint32_t kTailMs = 3000;        // 放手後再送一段時間的「未駕駛、未錄影」
 constexpr uint32_t kRecordGraceMs = 1500; // 按下錄影後，相機更新狀態所需的時間
 
+constexpr int kDefaultLeft = -3, kDefaultRight = -4;   // 左輪 M3 反向、右輪 M4 反向
+
 enum class Notice : uint8_t { None, Lost, Halted, Blocked };
 
 struct Wheels { int left, right; };        // 馬達輸出 -100..100（尚未套用反向）
@@ -45,20 +47,25 @@ struct Output {
 class Controller {
 public:
   // 回傳 nullptr 代表接受。
-  const char *drive(uint32_t client, int forward, int turn, int left, int right, uint32_t now) {
-    if (!client || !validMotors(left, right)) return "motors";
+  const char *drive(uint32_t client, int forward, int turn, uint32_t now) {
+    if (!client) return "client";
     if (blocked_) return "blocked";
     if (owner_ && owner_ != client) return "busy";
     if (!owner_) { owner_ = client; armed_ = false; }
     lastAt_ = now;
-    const bool neutral = !forward && !turn;
-    if (left != left_ || right != right_) {  // 換馬達設定時先停車
-      left_ = left; right_ = right;
-      armed_ = false;
-    }
-    if (neutral) { armed_ = true; notice_ = Notice::None; }
+    if (!forward && !turn) { armed_ = true; notice_ = Notice::None; }
     forward_ = armed_ ? forward : 0;
     turn_ = armed_ ? turn : 0;
+    return nullptr;
+  }
+  // 換馬達設定時先停車，之後要重新放開搖桿。client 為 0 代表開機載入。
+  const char *configure(uint32_t client, int left, int right, bool apply = true) {
+    if (!validMotors(left, right)) return "motors";
+    if (client && owner_ != client) return "busy";
+    if (!apply || (left == left_ && right == right_)) return nullptr;
+    left_ = left; right_ = right;
+    forward_ = turn_ = 0;
+    armed_ = false;
     return nullptr;
   }
   const char *record(uint32_t client, bool on, bool cameraReady, uint32_t now) {
@@ -115,11 +122,13 @@ public:
   bool recording() const { return record_; }
   bool armed() const { return armed_; }
   Notice notice() const { return notice_; }
+  int leftMotor() const { return left_; }
+  int rightMotor() const { return right_; }
   Wheels wheels() const { return mix(forward_, turn_); }
 
 private:
   uint32_t owner_ = 0, lastAt_ = 0, sentAt_ = 0, tailUntil_ = 0, recordAt_ = 0;
-  int forward_ = 0, turn_ = 0, left_ = 0, right_ = 0;
+  int forward_ = 0, turn_ = 0, left_ = kDefaultLeft, right_ = kDefaultRight;
   int applied_[2] = {0, 0};
   Wheels sent_{0, 0};
   bool armed_ = false, record_ = false, blocked_ = false;

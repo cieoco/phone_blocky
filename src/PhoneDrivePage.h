@@ -28,24 +28,26 @@ details{margin-top:16px;border-top:1px solid #ccc;padding-top:12px}summary{font-
 <label>左輪反向<input id="li" type="checkbox"></label>
 <label>右輪馬達<select id="r"><option>1<option>2<option>3<option>4</select></label>
 <label>右輪反向<input id="ri" type="checkbox"></label>
-<p>往上推時車子要直直前進。會打轉就把其中一輪反向，會倒退就兩輪都反向；往左推卻右轉，就把左右輪對調。</p></details>
+<p id="we" role="alert"></p><p>設定存在車上，每支手機都一樣。往上推時車子要直直前進。會打轉就把其中一輪反向，會倒退就兩輪都反向；往左推卻右轉，就把左右輪對調。</p></details>
 <script>
 const $=i=>document.getElementById(i),
 CARD=['相機啟動中','可以錄影或拔卡','錄影中','處理中，請勿拔卡','相機錯誤'],
 DRIVE=['相機還沒收到車子的訊號','放開搖桿後就能開車','請不要橫移','往前開才會存照片','正在存照片'],
 FAULT=['','找不到 SD 卡，請確認是 FAT32 格式。','SD 卡已滿或被拔出。','SD 卡寫入失敗，請換一張卡再試。','請重新啟動相機。'],
 WHY={host:'主控正在控制這塊板。',program:'請先停止積木程式。',serial:'請先關閉序列埠控制。',tuning:'請等馬達調校完成。'};
-let ws,st=null,at=0,x=0,y=0,finger=null,cfg={l:1,li:0,r:2,ri:0,p:60};
-try{Object.assign(cfg,JSON.parse(localStorage.getItem('phoneDrive')||'{}'))}catch(e){}
+let ws,st=null,at=0,x=0,y=0,finger=null,cfg={p:60},wheels='';
+try{cfg.p=Math.min(100,Math.max(20,+JSON.parse(localStorage.getItem('phoneDrive')||'{}').p||60))}catch(e){}
 function save(){try{localStorage.setItem('phoneDrive',JSON.stringify(cfg))}catch(e){}}
-function form(){$('l').value=cfg.l;$('r').value=cfg.r;$('li').checked=!!cfg.li;$('ri').checked=!!cfg.ri;$('p').value=cfg.p;$('pv').textContent=cfg.p+'%'}
+function form(){$('p').value=cfg.p;$('pv').textContent=cfg.p+'%'}
+// 輪子設定存在車上，每支手機看到的都一樣
+function form2(){$('l').value=Math.abs(st.lm);$('r').value=Math.abs(st.rm);$('li').checked=st.lm<0;$('ri').checked=st.rm<0}
 function live(){return st&&performance.now()-at<1500}
 function knob(){$('k').style.transform='translate('+x*117+'%,'+-y*117+'%)'}
 function center(){finger=null;x=y=0;knob()}
 function send(t){if(ws&&ws.readyState===1&&(t[0]!=='D'||!ws.bufferedAmount))ws.send(t)}
 function command(){const dead=v=>Math.abs(v)<.08?0:v,
 f=Math.round(dead(y)*cfg.p),t=Math.round(-dead(x)*cfg.p*.6);
-return'D,'+(f||0)+','+(t||0)+','+(cfg.li?-cfg.l:+cfg.l)+','+(cfg.ri?-cfg.r:+cfg.r)}
+return'D,'+(f||0)+','+(t||0)}
 function show(){
 const ok=live(),mine=ok&&st.mine&&!st.why;let s,d='';
 if(!ok){s='連不到車子';d='車子會自動停下。請確認手機和車子在同一個 Wi-Fi。'}
@@ -56,11 +58,13 @@ else if(st.rec&&st.camera&&st.card==2){s='錄影中，'+st.photos+' 張';d=DRIVE
 else if(st.rec&&!st.camera){s='相機沒有回應';d='請檢查相機電源和接線。'}
 else{s='可以開車';d=!st.link?'相機直連沒有開啟，不能錄影。':st.camera?(st.card==4?FAULT[st.fault]||CARD[4]:CARD[st.card]+'。')+
 (st.run&&st.card!=2?' 第 '+st.run+' 段存了 '+st.photos+' 張。':''):st.vision?'相機現在是辨識程式，不能錄影。':'相機沒有回應，不能錄影。'}
+if(ok&&wheels!==st.lm+','+st.rm){wheels=st.lm+','+st.rm;form2()}
+for(const i of['l','li','r','ri'])$(i).disabled=!mine;
 $('s').textContent=s;$('d').textContent=d;$('pad').className=mine?'':'off';
 const rec=ok&&st.rec;$('b').textContent=rec?'停止錄影':'開始錄影';
 $('b').disabled=!(rec||(mine&&st.armed&&st.camera&&st.card!=0&&st.card!=3))}
 function connect(){if(document.hidden)return;const w=new WebSocket('ws://'+location.host+'/drive-ws');ws=w;at=performance.now();
-w.onmessage=e=>{try{st=JSON.parse(e.data)}catch(_){return}at=performance.now();show()};
+w.onmessage=e=>{try{st=JSON.parse(e.data)}catch(_){return}at=performance.now();if(st.error==='save')$('we').textContent='設定沒有存成功，請再試一次。';show()};
 w.onclose=()=>{if(ws===w){ws=null;st=null;center();show();setTimeout(()=>{if(!ws)connect()},1000)}}}
 function drop(){const w=ws;ws=null;st=null;center();show();if(w){w.onclose=w.onmessage=null;w.close()}}
 function move(e){const b=$('pad').getBoundingClientRect(),h=b.width*.35;let a=(e.clientX-b.left-b.width/2)/h,c=(b.top+b.height/2-e.clientY)/h;
@@ -70,8 +74,10 @@ $('pad').addEventListener('pointermove',e=>{if(e.pointerId===finger)move(e)});
 for(const n of['pointerup','pointercancel','lostpointercapture'])$('pad').addEventListener(n,e=>{if(e.pointerId===finger){center();send(command())}});
 $('b').onclick=()=>send(live()&&st.rec?'S':'R');
 $('e').onclick=()=>{center();send('E')};
-for(const i of['l','r'])$(i).onchange=()=>{const o=i==='l'?'r':'l',was=cfg[i];cfg[i]=+$(i).value;if(cfg[i]===+cfg[o])cfg[o]=was;center();save();form()};
-for(const i of['li','ri'])$(i).onchange=()=>{cfg[i]=$(i).checked?1:0;center();save()};
+function setWheels(l,r){$('we').textContent='';center();wheels='';send('M,'+($('li').checked?-l:l)+','+($('ri').checked?-r:r))}
+for(const i of['l','r'])$(i).onchange=()=>{let l=+$('l').value,r=+$('r').value;
+if(l===r){if(i==='l')r=Math.abs(st.lm);else l=Math.abs(st.rm)}setWheels(l,r)};
+for(const i of['li','ri'])$(i).onchange=()=>setWheels(+$('l').value,+$('r').value);
 $('p').oninput=()=>{cfg.p=+$('p').value;save();form()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)drop();else if(!ws)connect()});
 addEventListener('contextmenu',e=>e.preventDefault());

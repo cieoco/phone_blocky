@@ -76,11 +76,15 @@ inline Sink &sink() {
 // 駕駛值由 I2C callback 放入，由 rxTask 送出：callback 內不可等待 UART。
 inline portMUX_TYPE &driveMux() { static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED; return mux; }
 inline driverelay::Slot &driveSlot() { static driverelay::Slot slot; return slot; }
-inline void queueDrive(const uint8_t *packet, int length) {
+struct WheelMotors { int left = 0, right = 0; };   // 0 = 不是本板開車，不送輪子設定
+inline WheelMotors &wheelMotors() { static WheelMotors w; return w; }
+inline void queueDrive(const uint8_t *packet, int length, int left = 0, int right = 0) {
   if (!ready() || !driverelay::valid(packet, length)) return;
   const uint32_t now = millis();
   portENTER_CRITICAL(&driveMux());
   driveSlot().offer(packet + 1, now);
+  wheelMotors().left = left;
+  wheelMotors().right = right;
   portEXIT_CRITICAL(&driveMux());
 }
 constexpr uint32_t kRecognitionQuietMs = 2000;
@@ -89,6 +93,7 @@ inline void sendDrive() {
   const uint32_t now = millis();
   portENTER_CRITICAL(&driveMux());
   const bool pending = driveSlot().take(bytes, now);
+  const WheelMotors motors = wheelMotors();
   portEXIT_CRITICAL(&driveMux());
   // 辨識韌體每圈只讀少量 UART 資料，持續轉送會擠掉模式切換命令；它會一直送結果，
   // 錄影程式則不送任何資料，所以相機仍在送結果時不轉送。
@@ -96,6 +101,10 @@ inline void sendDrive() {
   char line[driverelay::kLine];
   driverelay::format(bytes, line);
   Serial2.write(reinterpret_cast<const uint8_t *>(line), sizeof line);
+  if (motors.left && motors.right) {
+    driverelay::formatWheels(motors.left, motors.right, line);
+    Serial2.write(reinterpret_cast<const uint8_t *>(line), sizeof line);
+  }
   stats().driveFrames = stats().driveFrames + 1;
 }
 
