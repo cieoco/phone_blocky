@@ -3,9 +3,11 @@
 // 手機開車頁（/drive）的核心：兩輪換算、逾時停車、錄影旗標。
 // 不碰 Arduino、網路或馬達，方便在電腦上測試（tests/phone_drive.cpp）。跨工作使用時由呼叫端加鎖。
 //
-// - 前進與轉向為 -100..100；前進、左轉為正，和 "@D" 駕駛值相同。
+// - 油門與方向為 -100..100；往前、往左為正。
+// - 混合方式和 Donkey Car 的 TwoWheelSteeringThrottle 相同：外側輪 = 油門，內側輪依方向減速，
+//   方向打滿時停住、不倒轉；油門為 0 時不會原地打轉。自動駕駛也要用同一個 mix()。
 // - 左右輪以馬達編號表示，負號代表反向，例如 -2 是反轉的 M2。
-// - 逾時、停止或換人後，必須先收到一次「搖桿放開」才會再動，避免斷線恢復時突然起步。
+// - 逾時、停止或換人後，必須先收到一次「油門放開」才會再動，避免斷線恢復時突然起步。
 #include <stdint.h>
 #include <stdlib.h>
 #include "DriveRelay.h"
@@ -24,14 +26,11 @@ enum class Notice : uint8_t { None, Lost, Halted, Blocked };
 struct Wheels { int left, right; };        // 馬達輸出 -100..100（尚未套用反向）
 
 inline int clampTo(int value, int limit) { return value > limit ? limit : value < -limit ? -limit : value; }
-inline Wheels mix(int forward, int turn) {
-  Wheels w{clampTo(forward, 100) - clampTo(turn, 100), clampTo(forward, 100) + clampTo(turn, 100)};
-  const int peak = abs(w.left) > abs(w.right) ? abs(w.left) : abs(w.right);
-  if (peak > 100) {                        // 等比例縮小，保留轉彎弧度
-    w.left = w.left * 100 / peak;
-    w.right = w.right * 100 / peak;
-  }
-  return w;
+inline Wheels mix(int throttle, int steering) {
+  throttle = clampTo(throttle, 100);
+  steering = clampTo(steering, 100);
+  const int inner = throttle * (100 - abs(steering)) / 100;
+  return steering > 0 ? Wheels{inner, throttle} : Wheels{throttle, inner};
 }
 inline bool validMotors(int left, int right) {
   return abs(left) >= 1 && abs(left) <= 4 && abs(right) >= 1 && abs(right) <= 4 && abs(left) != abs(right);
@@ -41,30 +40,31 @@ struct Output {
   int stop[2] = {0, 0};                    // 要停下的馬達編號，0 = 無
   int motor[2] = {0, 0}, duty[2] = {0, 0}; // 要寫入的馬達編號與輸出，0 = 無
   bool send = false;
-  uint8_t packet[1 + driverelay::kBytes] = {0};
+  uint8_t packet[1 + driverelay::kBytes] = {0};   // 車子的動作（@D）
+  uint8_t detail[driverelay::kBytes] = {0};       // 油門、方向、輪子設定（@W）
 };
 
 class Controller {
 public:
   // 回傳 nullptr 代表接受。
-  const char *drive(uint32_t client, int forward, int turn, uint32_t now) {
+  const char *drive(uint32_t client, int throttle, int steering, uint32_t now) {
     if (!client) return "client";
     if (blocked_) return "blocked";
     if (owner_ && owner_ != client) return "busy";
     if (!owner_) { owner_ = client; armed_ = false; }
     lastAt_ = now;
-    if (!forward && !turn) { armed_ = true; notice_ = Notice::None; }
-    forward_ = armed_ ? forward : 0;
-    turn_ = armed_ ? turn : 0;
+    if (!throttle) { armed_ = true; notice_ = Notice::None; }
+    throttle_ = armed_ ? clampTo(throttle, 100) : 0;
+    steering_ = armed_ ? clampTo(steering, 100) : 0;
     return nullptr;
   }
-  // 換馬達設定時先停車，之後要重新放開搖桿。client 為 0 代表開機載入。
+  // 換馬達設定時先停車，之後要重新放開油門。client 為 0 代表開機載入。
   const char *configure(uint32_t client, int left, int right, bool apply = true) {
     if (!validMotors(left, right)) return "motors";
     if (client && owner_ != client) return "busy";
     if (!apply || (left == left_ && right == right_)) return nullptr;
     left_ = left; right_ = right;
-    forward_ = turn_ = 0;
+    throttle_ = steering_ = 0;
     armed_ = false;
     return nullptr;
   }
@@ -90,7 +90,7 @@ public:
     // 命令可能在取得 now 之後才寫入，所以用有號數比較。
     if (owner_ && int32_t(now - lastAt_) >= int32_t(kTimeoutMs)) release(Notice::Lost, true);
     Output out;
-    const Wheels w = mix(forward_, turn_);
+    const Wheels w = mix(throttle_, steering_);
     const bool active = owner_ != 0;
     const int next[2] = {active ? abs(left_) : 0, active ? abs(right_) : 0};
     for (int i = 0; i < 2; ++i) {
@@ -100,7 +100,7 @@ public:
     }
     if (active) tailUntil_ = now + kTailMs;
     else if (!sending_) return out;
-    const bool changed = w.left != sent_.left || w.right != sent_.right || active != sentActive_ || record_ != sentRecord_;
+    const bool changed = w.left != sent_.left || w.right != sent_.right || steering_ != sentSteering_ || active != sentActive_ || record_ != sentRecord_;
     const uint32_t since = now - sentAt_;
     if (active && !sending_) sending_ = true;
     else if (since < (changed ? kChangeFrameMs : kFrameMs)) {
@@ -108,11 +108,12 @@ public:
       return out;
     }
     if (!active && int32_t(now - tailUntil_) >= 0) { sending_ = false; return out; }
-    sentAt_ = now; sent_ = w; sentActive_ = active; sentRecord_ = record_;
+    sentAt_ = now; sent_ = w; sentSteering_ = steering_; sentActive_ = active; sentRecord_ = record_;
     if (active) {
       out.motor[0] = next[0]; out.duty[0] = left_ < 0 ? -w.left : w.left;
       out.motor[1] = next[1]; out.duty[1] = right_ < 0 ? -w.right : w.right;
     }
+    driverelay::packDetail(left_, right_, throttle_ * 127 / 100, steering_ * 127 / 100, sequence_, out.detail);
     pack(w, active && armed_, out.packet);
     out.send = true;
     return out;
@@ -124,11 +125,11 @@ public:
   Notice notice() const { return notice_; }
   int leftMotor() const { return left_; }
   int rightMotor() const { return right_; }
-  Wheels wheels() const { return mix(forward_, turn_); }
+  Wheels wheels() const { return mix(throttle_, steering_); }
 
 private:
   uint32_t owner_ = 0, lastAt_ = 0, sentAt_ = 0, tailUntil_ = 0, recordAt_ = 0;
-  int forward_ = 0, turn_ = 0, left_ = kDefaultLeft, right_ = kDefaultRight;
+  int throttle_ = 0, steering_ = 0, sentSteering_ = 0, left_ = kDefaultLeft, right_ = kDefaultRight;
   int applied_[2] = {0, 0};
   Wheels sent_{0, 0};
   bool armed_ = false, record_ = false, blocked_ = false;
@@ -137,7 +138,7 @@ private:
   Notice notice_ = Notice::None;
 
   void release(Notice why, bool drop) {
-    forward_ = turn_ = 0;
+    throttle_ = steering_ = 0;
     armed_ = record_ = false;
     notice_ = why;
     if (drop) owner_ = 0;

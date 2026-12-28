@@ -11,7 +11,7 @@
 // 網頁放在韌體內，更新韌體即可使用，不必重燒 LittleFS。
 // 網路 callback 只更新命令；馬達與駕駛值由 jsonTask 呼叫 service() 輸出。
 // 輪子設定存在 NVS（namespace "phonedrive"、key "wheels"），所有手機共用。
-// 文字命令：D,前進,轉向（約每 50 ms）、M,左輪馬達,右輪馬達（負號為反向，存檔）、R 開始錄影、S 停止錄影、E 停車。
+// 文字命令：D,油門,方向（約每 50 ms）、M,左輪馬達,右輪馬達（負號為反向，存檔）、R 開始錄影、S 停止錄影、E 停車。
 class PhoneDriveSocket {
   static constexpr int kPeers = 4;
   struct Peer { uint32_t id = 0, seenAt = 0, repliedAt = 0; };
@@ -85,14 +85,14 @@ class PhoneDriveSocket {
     const char *error = nullptr;
     driverelay::RecorderStatus camera;
     const bool online = amb82direct::recorder(camera);
-    int forward, turn, left, right, used = 0;
+    int throttle, steering, left, right, used = 0;
     if (sscanf(text, "M,%d,%d%n", &left, &right, &used) == 2 && !text[used]) {
       error = configure(client->id(), left, right);
     } else {
       used = 0;
       std::lock_guard<std::mutex> lock(mutex_);
-      if (sscanf(text, "D,%d,%d%n", &forward, &turn, &used) == 2 && !text[used]) {
-        error = drive_.drive(client->id(), forward, turn, now);
+      if (sscanf(text, "D,%d,%d%n", &throttle, &steering, &used) == 2 && !text[used]) {
+        error = drive_.drive(client->id(), throttle, steering, now);
       } else if (!strcmp(text, "R")) {
         error = drive_.record(client->id(), true, online, now);
       } else if (!strcmp(text, "S")) {
@@ -156,7 +156,6 @@ public:
     driverelay::RecorderStatus camera;
     const bool online = amb82direct::recorder(camera);
     phonedrive::Output out;
-    int left, right;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       const uint32_t now = millis();
@@ -164,12 +163,10 @@ public:
       if (online && camera.card == 4) drive_.cameraError(now);
       blockedBy_ = blocked;
       out = drive_.tick(now, blocked != nullptr);
-      left = drive_.leftMotor();
-      right = drive_.rightMotor();
       proc.setPhoneDriving(drive_.owner() != 0);
     }
     for (int i = 0; i < 2; ++i) if (out.stop[i]) proc.i2cSetPwm(out.stop[i], 0);
     for (int i = 0; i < 2; ++i) if (out.motor[i]) proc.i2cSetPwm(out.motor[i], out.duty[i]);
-    if (out.send) amb82direct::queueDrive(out.packet, sizeof out.packet, left, right);
+    if (out.send) amb82direct::queueDrive(out.packet, sizeof out.packet, out.detail);
   }
 };

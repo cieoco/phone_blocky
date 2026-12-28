@@ -25,10 +25,10 @@ inline bool valid(const uint8_t *packet, int length) {
   return length == 1 + kBytes && packet[0] == kCommand && crc8(packet + 1, kBytes - 1) == packet[kBytes];
 }
 
-inline void format(const uint8_t *bytes, char *out) {
+inline void format(const uint8_t *bytes, char *out, char type = 'D') {
   static const char hex[] = "0123456789ABCDEF";
   out[0] = '@';
-  out[1] = 'D';
+  out[1] = type;
   for (int i = 0; i < kBytes; ++i) {
     out[2 + 2 * i] = hex[bytes[i] >> 4];
     out[3 + 2 * i] = hex[bytes[i] & 15];
@@ -36,13 +36,16 @@ inline void format(const uint8_t *bytes, char *out) {
   out[kLine - 1] = '\n';
 }
 
-// 接在 "@D" 後面送出目前的輪子設定，讓錄影程式記在標籤裡："@W" + 12 個十六進位字元 + LF。
-// 六個 bytes：左輪馬達、右輪馬達（int8，負號代表反向）、三個 0、CRC-8/ATM。
-inline void formatWheels(int left, int right, char *out) {
-  uint8_t bytes[kBytes] = {uint8_t(int8_t(left)), uint8_t(int8_t(right)), 0, 0, 0, 0};
-  bytes[kBytes - 1] = crc8(bytes, kBytes - 1);
-  format(bytes, out);
-  out[1] = 'W';
+// 本板的手機開車頁在 "@D" 前面多送一行，讓錄影程式記下原始操作："@W" + 12 個十六進位字元 + LF。
+// 六個 bytes：左輪馬達、右輪馬達（int8，負號代表反向）、油門、方向（int8，±127，往前、往左為正）、
+// 對應 "@D" 的序號、CRC-8/ATM。
+inline void packDetail(int left, int right, int throttle, int steering, uint8_t sequence, uint8_t *out) {
+  out[0] = uint8_t(int8_t(left));
+  out[1] = uint8_t(int8_t(right));
+  out[2] = uint8_t(int8_t(throttle));
+  out[3] = uint8_t(int8_t(steering));
+  out[4] = sequence;
+  out[5] = crc8(out, kBytes - 1);
 }
 
 // 只留最新一筆。跨工作使用時由呼叫端加鎖。

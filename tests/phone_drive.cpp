@@ -11,24 +11,28 @@ struct Rig {
   int motor[5] = {0};
   int frames = 0;
   int8_t forward = 0, turn = 0;
-  uint8_t flags = 0;
+  uint8_t flags = 0, sequence = 0, detail[6] = {0};
   void run(uint32_t now, bool blocked = false) {
     const Output o = c.tick(now, blocked);
     for (int i = 0; i < 2; ++i) if (o.stop[i]) motor[o.stop[i]] = 0;
     for (int i = 0; i < 2; ++i) if (o.motor[i]) motor[o.motor[i]] = o.duty[i];
     if (!o.send) return;
     assert(driverelay::valid(o.packet, sizeof o.packet) && o.packet[4] == 0);
+    assert(driverelay::crc8(o.detail, 5) == o.detail[5]); memcpy(detail, o.detail, 6); sequence = o.packet[1];
     ++frames; flags = o.packet[2]; forward = int8_t(o.packet[3]); turn = int8_t(o.packet[5]);
   }
 };
 
 int main() {
-  // 兩輪換算：等比例縮小，左轉時右輪較快。
-  Wheels w = mix(60, 0); assert(w.left == 60 && w.right == 60);
-  w = mix(50, 30); assert(w.left == 20 && w.right == 80);
-  w = mix(100, 50); assert(w.left == 33 && w.right == 100);
-  w = mix(0, -40); assert(w.left == 40 && w.right == -40);
-  w = mix(-32000, 32000); assert(w.left == -100 && w.right == 0);
+  // 和 Donkey Car 的 TwoWheelSteeringThrottle 相同：內側輪減速，打滿時停住；油門 0 時不動。
+  auto is = [](Wheels w, int left, int right) { return w.left == left && w.right == right; };
+  assert(is(mix(60, 0), 60, 60) && is(mix(60, 50), 30, 60) && is(mix(60, -50), 60, 30));
+  assert(is(mix(60, 100), 0, 60) && is(mix(60, -100), 60, 0) && is(mix(0, 100), 0, 0));
+  assert(is(mix(-60, 50), -30, -60) && is(mix(32000, -32000), 100, 0));
+  for (int throttle = -100; throttle <= 100; ++throttle)      // 任何操作都不會讓兩輪反向轉
+    for (int steering = -100; steering <= 100; ++steering) {
+      const Wheels w = mix(throttle, steering); assert(w.left * w.right >= 0);
+    }
 
   for (uint32_t base : {1000u, 0xfffffe00u}) {   // 含 millis 歸零
     Rig r; uint32_t t = base;
@@ -38,11 +42,12 @@ int main() {
     assert(r.c.configure(1, 1, -2));             // 沒在控制的手機不能改
     assert(!r.c.configure(0, 1, -2));            // 開機載入
     assert(!r.c.drive(1, 50, 0, t)); r.run(t);
-    assert(r.motor[1] == 0 && !(r.flags & 1));   // 必須先放開搖桿
+    assert(r.motor[1] == 0 && !(r.flags & 1));   // 必須先放開油門
     assert(!r.c.drive(1, 0, 0, t += 50)); r.run(t);
     assert(!r.c.drive(1, 50, 30, t += 50)); r.run(t);
-    assert(r.motor[1] == 20 && r.motor[2] == -80 && r.flags == 1);
-    assert(r.forward == 63 && r.turn == 38);     // 標籤來自實際輪速，反向設定不影響
+    assert(r.motor[1] == 35 && r.motor[2] == -50 && r.flags == 1);
+    assert(r.forward == 53 && r.turn == 9);     // 車子的動作不受反向設定影響
+    assert(r.detail[0] == 1 && int8_t(r.detail[1]) == -2 && r.detail[2] == 63 && r.detail[3] == 38 && r.detail[4] == r.sequence);
     assert(r.c.drive(2, 0, 0, t));         // 第二支手機不能搶
     assert(r.c.record(2, true, true, t) && r.c.record(1, true, false, t));
     assert(!r.c.record(1, true, true, t)); r.run(t += 20); assert(r.flags == 3);
@@ -52,7 +57,7 @@ int main() {
     for (int i = 0; i < 40; ++i) { t += 10; r.c.drive(1, 50, 30, t); r.run(t); }
     assert(r.frames - before == 8);
 
-    // 換馬達：舊的停下，且要重新放開搖桿。
+    // 換馬達：舊的停下，且要重新放開油門。
     assert(!r.c.configure(1, 3, 4, false) && r.c.leftMotor() == 1);   // 只檢查，不套用
     assert(r.c.configure(2, 3, 4) && !r.c.configure(1, 3, 4));
     r.c.drive(1, 50, 30, t += 10); r.run(t); r.run(t += 50);
@@ -68,7 +73,7 @@ int main() {
     for (t = last + 530; t != last + 3490; t += 10) r.run(t);
     int count = r.frames; r.run(last + 3600); r.run(last + 3700); assert(r.frames == count);
 
-    // 恢復連線時搖桿仍推著：不動也不自動恢復錄影，放開後才能再開。
+    // 恢復連線時油門仍推著：不動也不自動恢復錄影，放開後才能再開。
     t = last + 4000;
     r.c.drive(1, 50, 0, t); r.run(t); assert(!r.motor[3] && !(r.flags & 2));
     r.c.drive(1, 0, 0, t += 50); r.c.drive(1, 50, 0, t); r.run(t); assert(r.motor[3] == 50);
@@ -90,9 +95,6 @@ int main() {
     r.c.disconnected(1); r.run(t += 20); assert(r.motor[3] == 40);
     r.c.disconnected(2); r.run(t += 1); assert(!r.motor[3] && !r.motor[4]);
   }
-
-  char wl[driverelay::kLine]; driverelay::formatWheels(-3, -4, wl);
-  assert(!memcmp(wl, "@WFDFC000000", 12) && wl[14] == '\n');
 
   // 相機回報
   driverelay::RecorderParser p; driverelay::RecorderStatus s;

@@ -9,9 +9,11 @@ static const char kPhoneDrivePage[] PROGMEM = R"html(<!doctype html>
 *{box-sizing:border-box}body{font:18px system-ui,sans-serif;margin:0 auto;padding:16px;max-width:480px;background:#fff;color:#111;
 -webkit-user-select:none;user-select:none}
 h1{font-size:20px;margin:0 0 12px}#s{font-size:26px;font-weight:700;margin:0}#d{margin:4px 0 16px;min-height:3em}
-#pad{position:relative;width:min(100%,300px);aspect-ratio:1;margin:0 auto 16px;border:2px solid #111;border-radius:50%;touch-action:none}
-#pad.off{border-color:#aaa}#pad.off #k{background:#aaa}
-#k{position:absolute;left:50%;top:50%;width:30%;height:30%;margin:-15% 0 0 -15%;border-radius:50%;background:#111;pointer-events:none}
+#c{display:flex;gap:20px;align-items:flex-end;margin:0 0 16px;touch-action:none}#c div{position:relative}
+#c figure{margin:0;text-align:center}#c figcaption{font-weight:700;margin-top:4px}#c figure+figure{flex:1}
+#t,#w{border:2px solid #111;border-radius:16px;touch-action:none}#t{width:96px;height:240px}#w{height:96px}
+#t i,#w i{position:absolute;left:50%;top:50%;width:72px;height:72px;margin:-36px 0 0 -36px;border-radius:50%;background:#111;pointer-events:none}
+.off #t,.off #w{border-color:#aaa}.off i{background:#aaa!important}
 .row{display:flex;gap:12px}button{font:inherit;font-weight:700;flex:1;padding:16px 8px;border:0;border-radius:8px;background:#111;color:#fff}
 #e{background:#c00}button:disabled{background:#ccc;color:#555}
 label{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px}
@@ -20,7 +22,8 @@ details{margin-top:16px;border-top:1px solid #ccc;padding-top:12px}summary{font-
 </style>
 <h1>開車錄影</h1>
 <p id="s" role="status">連線中</p><p id="d"></p>
-<div id="pad" class="off" role="application" aria-label="搖桿：上下控制前進後退，左右控制轉彎"><div id="k"></div></div>
+<div id="c" class="off"><figure><div id="t" role="application" aria-label="油門：往上前進，往下後退"><i></i></div><figcaption>油門</figcaption></figure>
+<figure><div id="w" role="application" aria-label="方向：往左或往右"><i></i></div><figcaption>方向</figcaption></figure></div>
 <div class="row"><button id="b" disabled>開始錄影</button><button id="e">停車</button></div>
 <label>最高動力 <span id="pv"></span><input id="p" type="range" min="20" max="100" step="5"></label>
 <details><summary>輪子設定</summary>
@@ -28,50 +31,53 @@ details{margin-top:16px;border-top:1px solid #ccc;padding-top:12px}summary{font-
 <label>左輪反向<input id="li" type="checkbox"></label>
 <label>右輪馬達<select id="r"><option>1<option>2<option>3<option>4</select></label>
 <label>右輪反向<input id="ri" type="checkbox"></label>
-<p id="we" role="alert"></p><p>設定存在車上，每支手機都一樣。往上推時車子要直直前進。會打轉就把其中一輪反向，會倒退就兩輪都反向；往左推卻右轉，就把左右輪對調。</p></details>
+<p id="we" role="alert"></p><p>設定存在車上，每支手機都一樣。油門往上推時車子要直直前進。會打轉就把其中一輪反向，會倒退就兩輪都反向；方向往左卻右轉，就把左右輪對調。</p></details>
 <script>
 const $=i=>document.getElementById(i),
 CARD=['相機啟動中','可以錄影或拔卡','錄影中','處理中，請勿拔卡','相機錯誤'],
-DRIVE=['相機還沒收到車子的訊號','放開搖桿後就能開車','請不要橫移','往前開才會存照片','正在存照片'],
+DRIVE=['相機還沒收到車子的訊號','放開油門後就能開車','請不要橫移','推油門往前開才會存照片','正在存照片'],
 FAULT=['','找不到 SD 卡，請確認是 FAT32 格式。','SD 卡已滿或被拔出。','SD 卡寫入失敗，請換一張卡再試。','請重新啟動相機。'],
 WHY={host:'主控正在控制這塊板。',program:'請先停止積木程式。',serial:'請先關閉序列埠控制。',tuning:'請等馬達調校完成。'};
-let ws,st=null,at=0,x=0,y=0,finger=null,cfg={p:60},wheels='';
+let ws,st=null,at=0,x=0,y=0,cfg={p:60},wheels='';
 try{cfg.p=Math.min(100,Math.max(20,+JSON.parse(localStorage.getItem('phoneDrive')||'{}').p||60))}catch(e){}
 function save(){try{localStorage.setItem('phoneDrive',JSON.stringify(cfg))}catch(e){}}
 function form(){$('p').value=cfg.p;$('pv').textContent=cfg.p+'%'}
 // 輪子設定存在車上，每支手機看到的都一樣
 function form2(){$('l').value=Math.abs(st.lm);$('r').value=Math.abs(st.rm);$('li').checked=st.lm<0;$('ri').checked=st.rm<0}
 function live(){return st&&performance.now()-at<1500}
-function knob(){$('k').style.transform='translate('+x*117+'%,'+-y*117+'%)'}
-function center(){finger=null;x=y=0;knob()}
+// 油門和方向各用一根手指，放開就回到中間
+const sticks=[{id:'t',up:1},{id:'w',up:0}].map(s=>({...s,e:$(s.id),finger:null}));
+function reach(s){return(s.up?s.e.clientHeight:s.e.clientWidth)/2-40}
+function put(s,v){if(s.up)y=v;else x=v;s.e.firstChild.style.transform=s.up?'translateY('+-v*reach(s)+'px)':'translateX('+v*reach(s)+'px)'}
+function center(){for(const s of sticks){s.finger=null;put(s,0)}}
 function send(t){if(ws&&ws.readyState===1&&(t[0]!=='D'||!ws.bufferedAmount))ws.send(t)}
 function command(){const dead=v=>Math.abs(v)<.08?0:v,
-f=Math.round(dead(y)*cfg.p),t=Math.round(-dead(x)*cfg.p*.6);
-return'D,'+(f||0)+','+(t||0)}
+t=Math.round(dead(y)*cfg.p),s=Math.round(-dead(x)*100);
+return'D,'+(t||0)+','+(s||0)}
 function show(){
 const ok=live(),mine=ok&&st.mine&&!st.why;let s,d='';
 if(!ok){s='連不到車子';d='車子會自動停下。請確認手機和車子在同一個 Wi-Fi。'}
 else if(st.why){s='現在不能開車';d=WHY[st.why]||''}
 else if(!st.mine){s='另一支手機正在開車';d='請先關掉那一頁。'}
-else if(!st.armed){s='請放開搖桿';d=st.notice==1?'剛才斷線，車子已停下，錄影也停止了。':st.notice==2?'車子已停下。放開搖桿後就能再開。':''}
+else if(!st.armed){s='請放開油門';d=st.notice==1?'剛才斷線，車子已停下，錄影也停止了。':st.notice==2?'車子已停下。放開油門後就能再開。':''}
 else if(st.rec&&st.camera&&st.card==2){s='錄影中，'+st.photos+' 張';d=DRIVE[st.drive]+'。'}
 else if(st.rec&&!st.camera){s='相機沒有回應';d='請檢查相機電源和接線。'}
 else{s='可以開車';d=!st.link?'相機直連沒有開啟，不能錄影。':st.camera?(st.card==4?FAULT[st.fault]||CARD[4]:CARD[st.card]+'。')+
 (st.run&&st.card!=2?' 第 '+st.run+' 段存了 '+st.photos+' 張。':''):st.vision?'相機現在是辨識程式，不能錄影。':'相機沒有回應，不能錄影。'}
 if(ok&&wheels!==st.lm+','+st.rm){wheels=st.lm+','+st.rm;form2()}
 for(const i of['l','li','r','ri'])$(i).disabled=!mine;
-$('s').textContent=s;$('d').textContent=d;$('pad').className=mine?'':'off';
+$('s').textContent=s;$('d').textContent=d;$('c').className=mine?'':'off';
 const rec=ok&&st.rec;$('b').textContent=rec?'停止錄影':'開始錄影';
 $('b').disabled=!(rec||(mine&&st.armed&&st.camera&&st.card!=0&&st.card!=3))}
 function connect(){if(document.hidden)return;const w=new WebSocket('ws://'+location.host+'/drive-ws');ws=w;at=performance.now();
 w.onmessage=e=>{try{st=JSON.parse(e.data)}catch(_){return}at=performance.now();if(st.error==='save')$('we').textContent='設定沒有存成功，請再試一次。';show()};
 w.onclose=()=>{if(ws===w){ws=null;st=null;center();show();setTimeout(()=>{if(!ws)connect()},1000)}}}
 function drop(){const w=ws;ws=null;st=null;center();show();if(w){w.onclose=w.onmessage=null;w.close()}}
-function move(e){const b=$('pad').getBoundingClientRect(),h=b.width*.35;let a=(e.clientX-b.left-b.width/2)/h,c=(b.top+b.height/2-e.clientY)/h;
-const n=Math.hypot(a,c);if(n>1){a/=n;c/=n}x=a;y=c;knob()}
-$('pad').addEventListener('pointerdown',e=>{if(finger!==null)return;finger=e.pointerId;$('pad').setPointerCapture(finger);move(e)});
-$('pad').addEventListener('pointermove',e=>{if(e.pointerId===finger)move(e)});
-for(const n of['pointerup','pointercancel','lostpointercapture'])$('pad').addEventListener(n,e=>{if(e.pointerId===finger){center();send(command())}});
+for(const s of sticks){
+const move=e=>{const b=s.e.getBoundingClientRect(),v=s.up?b.top+b.height/2-e.clientY:e.clientX-b.left-b.width/2;put(s,Math.max(-1,Math.min(1,v/reach(s))))};
+s.e.addEventListener('pointerdown',e=>{if(s.finger!==null)return;s.finger=e.pointerId;s.e.setPointerCapture(s.finger);move(e)});
+s.e.addEventListener('pointermove',e=>{if(e.pointerId===s.finger)move(e)});
+for(const n of['pointerup','pointercancel','lostpointercapture'])s.e.addEventListener(n,e=>{if(e.pointerId===s.finger){s.finger=null;put(s,0);send(command())}})}
 $('b').onclick=()=>send(live()&&st.rec?'S':'R');
 $('e').onclick=()=>{center();send('E')};
 function setWheels(l,r){$('we').textContent='';center();wheels='';send('M,'+($('li').checked?-l:l)+','+($('ri').checked?-r:r))}

@@ -96,7 +96,7 @@ int main(){
   uint8_t drive[]={0x6e,7,3,40,0xfd,0x81,0};
   for(int i=1;i<6;++i){drive[6]^=drive[i];for(int b=0;b<8;++b)drive[6]=uint8_t((drive[6]<<1)^((drive[6]&0x80)?7:0));}
   Serial2.sent.clear();
-  queueDrive(drive,7,-3,-4); sendDrive(); assert(Serial2.sent.size()==30 && Serial2.sent.substr(15,6)=="@WFDFC"); Serial2.sent.clear(); stats().driveFrames=0;
+  {uint8_t detail[6]; driverelay::packDetail(-3,-4,100,-5,7,detail); queueDrive(drive,7,detail);} sendDrive(); assert(Serial2.sent.size()==30 && Serial2.sent.substr(0,12)=="@WFDFC64FB07" && Serial2.sent.substr(15,2)=="@D"); Serial2.sent.clear(); stats().driveFrames=0;
   queueDrive(drive,7); sendDrive(); sendDrive();
   assert(Serial2.sent.size()==15 && !Serial2.sent.compare(0,12,"@D070328FD81") && Serial2.sent.back()=='\n');
   Serial2.sent.clear();

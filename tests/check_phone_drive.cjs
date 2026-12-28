@@ -26,14 +26,23 @@ const html = fs.readFileSync(path.join(__dirname, '../src/PhoneDrivePage.h'), 'u
   await text('s', '可以開車'); assert.equal(await last(), 'D,0,0');
   const wheels = () => p.evaluate(() => [l.value, li.checked, r.value, ri.checked].join());
   assert.equal(await wheels(), '3,true,4,true');
-  const box = await p.locator('#pad').boundingBox(), cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-  await p.mouse.move(cx, cy); await p.mouse.down(); await p.mouse.move(cx, cy - 300); await p.waitForTimeout(120);
-  assert.equal(await last(), 'D,60,0');
-  await p.mouse.move(cx - 300, cy); await p.waitForTimeout(120);
-  assert.equal(await last(), 'D,0,36');                     // 往左推 = 左轉為正
+  // 兩根手指同時操作：以 pointer 事件模擬。
+  const touch = (sel, type, id, dx, dy) => p.evaluate(([sel, type, id, dx, dy]) => {
+    const e = document.querySelector(sel), b = e.getBoundingClientRect(); e.setPointerCapture = () => {};
+    e.dispatchEvent(new PointerEvent(type, {pointerId: id, clientX: b.left + b.width / 2 + dx, clientY: b.top + b.height / 2 + dy, bubbles: true}));
+  }, [sel, type, id, dx, dy]);
+  await touch('#w', 'pointerdown', 2, -300, 0); await p.waitForTimeout(120);
+  assert.equal(await last(), 'D,0,100');                        // 只打方向：油門為 0
+  await touch('#t', 'pointerdown', 1, 0, 0); await touch('#t', 'pointermove', 1, 0, -300); await p.waitForTimeout(120);
+  assert.equal(await last(), 'D,60,100');                       // 往左為正
+  await touch('#w', 'pointermove', 2, 300, 0); await touch('#t', 'pointermove', 2, 0, 300); await p.waitForTimeout(120);
+  assert.equal(await last(), 'D,60,-100');                      // 別根手指不影響油門
+  if (process.argv[3]) await p.screenshot({path: process.argv[3]});
+  await touch('#t', 'pointermove', 1, 0, 300); await touch('#w', 'pointerup', 2, 0, 0); await p.waitForTimeout(120);
+  assert.equal(await last(), 'D,-60,0');
   const n = await p.evaluate(() => sent.length); await p.waitForTimeout(1000);
   const rate = await p.evaluate(() => sent.length) - n; assert(rate >= 14 && rate <= 22, 'rate ' + rate);
-  await p.mouse.up(); await p.waitForTimeout(120); assert.equal(await last(), 'D,0,0');
+  await touch('#t', 'pointercancel', 1, 0, 0); await p.waitForTimeout(120); assert.equal(await last(), 'D,0,0');
   await p.click('#b'); await text('s', '錄影中，27 張'); await text('b', '停止錄影');
   if (process.argv[2]) await p.screenshot({path: process.argv[2]});
   await p.click('#b'); await text('d', '可以錄影或拔卡'); await text('d', '第 3 段存了 27 張');
@@ -57,6 +66,9 @@ const html = fs.readFileSync(path.join(__dirname, '../src/PhoneDrivePage.h'), 'u
   await p.evaluate(() => { mute = true; }); await text('s', '連不到車子'); assert(await disabled());
   await p.waitForFunction(() => opened > 1, null, {timeout: 6000});
   await p.evaluate(() => { mute = false; }); await text('s', '可以開車');
-  assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  for (const [width, height] of [[320, 560], [375, 760], [812, 375]]) {
+    await p.setViewportSize({width, height});
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'width ' + width);
+  }
   assert.deepEqual(errors, []); console.log('PASS phone drive page'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });
