@@ -21,6 +21,8 @@ static void vTaskDelay(int) {}
 #define SERIAL_8N1 0
 #define portENTER_CRITICAL(x)
 #define portEXIT_CRITICAL(x)
+using portMUX_TYPE=int;
+#define portMUX_INITIALIZER_UNLOCKED 0
 struct Port {
   bool driver=true;
   int buffer=512, starts=0;
@@ -90,6 +92,21 @@ int main(){
   assert(!strcmp(health(1,350),"stale") && boards[0].readVision(2,-1)==-1);
   boards[0].receiveDirectVision(camera,6);
   assert(!strcmp(health(2,0),"live") && boards[0].readVision(2,-1)==88);
+  // Drive values reach the camera unchanged and once; damaged or late ones are dropped.
+  uint8_t drive[]={0x6e,7,3,40,0xfd,0x81,0};
+  for(int i=1;i<6;++i){drive[6]^=drive[i];for(int b=0;b<8;++b)drive[6]=uint8_t((drive[6]<<1)^((drive[6]&0x80)?7:0));}
+  Serial2.sent.clear();
+  queueDrive(drive,7); sendDrive(); sendDrive();
+  assert(Serial2.sent.size()==15 && !Serial2.sent.compare(0,12,"@D070328FD81") && Serial2.sent.back()=='\n');
+  Serial2.sent.clear();
+  drive[3]^=1; queueDrive(drive,7); drive[3]^=1; queueDrive(drive,6); sendDrive();
+  queueDrive(drive,7); now+=50; sendDrive(); now-=50;
+  assert(Serial2.sent.empty() && stats().driveFrames==1);
+  // A camera that still reports recognition results gets no drive values.
+  stats().frames=1; stats().lastFrameMs=now;
+  now+=1999; queueDrive(drive,7); sendDrive(); assert(Serial2.sent.empty());
+  now+=1; queueDrive(drive,7); sendDrive(); assert(Serial2.sent.size()==15);
+  stats().frames=0; now-=2000;
   // AprilTag keeps its own longer limit, for the block values and the health text alike.
   uint8_t tag[16]={0x6b,1,0,7};
   boards[0].receiveDirectVision(tag,16);

@@ -10,6 +10,7 @@
 #include <Arduino.h>
 #include <nvs.h>
 #include "Amb82Link.h"
+#include "DriveRelay.h"
 #include "VisionObservation.h"
 #include "config.h"
 
@@ -61,6 +62,7 @@ struct Stats {
   volatile uint32_t lastFrameMs = 0;
   volatile bool tagMode = false;
   volatile uint32_t modeCommands = 0;
+  volatile uint32_t driveFrames = 0;
 };
 inline Stats &stats() {
   static Stats s;
@@ -71,11 +73,38 @@ inline Sink &sink() {
   return s;
 }
 
+// 駕駛值由 I2C callback 放入，由 rxTask 送出：callback 內不可等待 UART。
+inline portMUX_TYPE &driveMux() { static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED; return mux; }
+inline driverelay::Slot &driveSlot() { static driverelay::Slot slot; return slot; }
+inline void queueDrive(const uint8_t *packet, int length) {
+  if (!ready() || !driverelay::valid(packet, length)) return;
+  const uint32_t now = millis();
+  portENTER_CRITICAL(&driveMux());
+  driveSlot().offer(packet + 1, now);
+  portEXIT_CRITICAL(&driveMux());
+}
+constexpr uint32_t kRecognitionQuietMs = 2000;
+inline void sendDrive() {
+  uint8_t bytes[driverelay::kBytes];
+  const uint32_t now = millis();
+  portENTER_CRITICAL(&driveMux());
+  const bool pending = driveSlot().take(bytes, now);
+  portEXIT_CRITICAL(&driveMux());
+  // 辨識韌體每圈只讀少量 UART 資料，持續轉送會擠掉模式切換命令；它會一直送結果，
+  // 錄影程式則不送任何資料，所以相機仍在送結果時不轉送。
+  if (!pending || (stats().frames && now - stats().lastFrameMs < kRecognitionQuietMs)) return;
+  char line[driverelay::kLine];
+  driverelay::format(bytes, line);
+  Serial2.write(reinterpret_cast<const uint8_t *>(line), sizeof line);
+  stats().driveFrames = stats().driveFrames + 1;
+}
+
 inline void rxTask(void *) {
   vision::Decoder decoder;
   vision::Sample sample;
   int previousMode = -1;
   for (;;) {
+    sendDrive();
     int budget = 256;   // 每輪最多處理 256 bytes，再讓出 CPU
     while (budget-- > 0 && Serial2.available() > 0) {
       const int byte = Serial2.read();

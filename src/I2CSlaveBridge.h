@@ -65,6 +65,7 @@
 #define CMD_AMB82_APRILTAG 0x6B
 #define CMD_AMB82_OBJECTS 0x6C
 #define CMD_DIRECTORY 0x6D
+#define CMD_DRIVE_RELAY 0x6E  // [6E] -> [版本][直連就緒] ／ [6E][駕駛值 x6] 轉給 AMB82（DriveRelay.h）
 
 // 傳輸框架 CRC 相容開關。兩端必須一致——主機 i2cESP32 與從機 motorControl
 // 目前皆為 0（無任何 env 開啟），單邊硬啟用會讓整條匯流排失效。
@@ -444,6 +445,20 @@ private:
     if (rxBuffer_[0] == CMD_AMB82_VISION || rxBuffer_[0] == CMD_AMB82_APRILTAG ||
         rxBuffer_[0] == CMD_AMB82_OBJECTS) {
       proc_.receiveVision(rxBuffer_, payloadLength);
+      return;
+    }
+    // 錄影用的駕駛值同樣不續租控制權。
+    if (rxBuffer_[0] == CMD_DRIVE_RELAY) {
+      if (payloadLength > 1) {
+        amb82direct::queueDrive(rxBuffer_, payloadLength);
+        return;
+      }
+      lastCommand_ = CMD_DRIVE_RELAY;
+      txBuffer_[0] = driverelay::kVersion;
+      txBuffer_[1] = amb82direct::ready();
+      txLength_ = 2;
+      txReady_ = true;
+      txStagedAtMs_ = millis();
       return;
     }
     lastCommMs_ = millis();

@@ -77,7 +77,7 @@
     const names = {color:'色標', tag:'AprilTag', objects:'物件'};
     if (!online()) line.textContent = 'AMB82：面板已離線，無法確認本板的接收狀態。';
     else if (vision.mode === 'waiting' || vision.mode === 'stale') {
-      const reason = vision.mode === 'waiting' ? '本板尚未收到有效資料' : '資料已逾時（350 ms）';
+      const reason = vision.mode === 'waiting' ? '本板尚未收到有效資料' : '資料已逾時';
       line.textContent = 'AMB82：' + reason + (vision.source === 'uart'
         ? '。請查相機 D21 → GPIO32、GPIO26 → D22、共地與相機模式。'
         : '。請在主控確認相機讀值，並勾選本板的「接收 AMB82 結果」。');
