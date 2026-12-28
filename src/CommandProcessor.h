@@ -380,6 +380,7 @@ private:
   }
   volatile bool pendingProgram = false;
   uint32_t pendingRunId = 0;
+  std::atomic<bool> phoneDriving{false}, phoneDriveHalt{false}, setupRunning{false};
   std::atomic<uint8_t> programState{0}; // idle, running, armed for match
   SemaphoreHandle_t progMutex = nullptr;
   MotorRuntimeState motorState[NUM_MOTORS + 1];
@@ -1264,6 +1265,7 @@ private:
       }
 
     } else if (strcmp(cmd, "stop") == 0) {
+      phoneDriveHalt.store(true);
       if (doc.containsKey("motor")) {
         int motor = doc["motor"] | 0;
         if (motor >= 1 && motor <= NUM_MOTORS) {
@@ -1535,13 +1537,13 @@ public:
   }
 
   // 搖桿頁每秒送很多筆，拒絕訊息每秒最多回一次，避免洗版。
-  void noteHostOwnsAccessories()
+  void noteDirectCommandRejected(const char *reason)
   {
     static uint32_t lastNotice = 0;
     const uint32_t now = millis();
     if (lastNotice && now - lastNotice < 1000) return;
     lastNotice = now;
-    sendError("host_owns_accessories");
+    sendError(reason);
   }
 
   // 由 I2CSlaveBridge（主迴圈）在控制權換人時呼叫。
@@ -1735,6 +1737,18 @@ public:
   // 因此 swap 後的執行（含長時間 delay）完全無跨任務競爭。
   uint8_t accessoryProgramState() const { return programState.load(); }
 
+  // ── 手機開車頁（PhoneDriveSocket.h）─────────────────────────────────
+  // 開車期間其他網頁與序列埠的直接操控暫停，停止命令照常有效。
+  const char *phoneDriveBlockedBy(bool serialMode)
+  {
+    if (accessoryOwner().hostOwns() || hostPhaseOwnsOutputs()) return "host";
+    if (pendingProgram || setupRunning.load() || programState.load()) return "program";
+    if (serialMode) return "serial";
+    return sysIdActive ? "tuning" : nullptr;
+  }
+  void setPhoneDriving(bool on) { phoneDriving.store(on); }
+  bool takePhoneDriveHalt() { return phoneDriveHalt.exchange(false); }
+
   void applyPendingProgramIfAny()
   {
     if (!pendingProgram) return;
@@ -1818,7 +1832,9 @@ public:
     } else if (setupCommands.empty() && loopCommands.empty()) {
       resetActuators();                         // 空程式 = 停止程式：停所有致動器
     } else {
+      setupRunning.store(true);
       executeSetupCommands();
+      setupRunning.store(false);
       if (!pendingProgram && !loopCommands.empty()) programState.store(1);
     }
     if (runId && !pendingProgram && sendJsonResponseCallback) {
@@ -2568,7 +2584,12 @@ public:
     // Blockly 編寫、存檔、執行、停止與各種讀值照常。
     if (channel == Comm::CH_WS && accessoryOwner().hostOwns() && localDirectCommand(mode, doc))
     {
-      noteHostOwnsAccessories();
+      noteDirectCommandRejected("host_owns_accessories");
+      return;
+    }
+    if (phoneDriving.load() && localDirectCommand(mode, doc))
+    {
+      noteDirectCommandRejected("phone_driving");
       return;
     }
     if (strcmp(mode, "joy") == 0)

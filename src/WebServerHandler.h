@@ -12,6 +12,7 @@
 #include "competition/Student.h"
 #if !COMPETITION_COMPETITOR
 #include "FunctionPanelSocket.h"
+#include "PhoneDriveSocket.h"
 #endif
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -28,6 +29,7 @@ private:
   AsyncWebSocket ws;
 #if !COMPETITION_COMPETITOR
   FunctionPanelSocket panelSocket;
+  PhoneDriveSocket phoneDrive;
 #endif
   WsTextInbox inbox;
   CommandProcessor &cmdProcessor;
@@ -180,6 +182,7 @@ private:
     if (!accessoryRadioSuspended) {
       accessoryRadioSuspended = true;
       panelSocket.hostTakeover();
+      phoneDrive.hostTakeover();
       ws.closeAll();
       server.end();
       WiFi.setAutoReconnect(false);
@@ -219,7 +222,10 @@ private:
 
 public:
 #if !COMPETITION_COMPETITOR
-  void servicePanel() { panelSocket.service(cmdProcessor, serialMode); }
+  void servicePanel() {
+    panelSocket.service(cmdProcessor, serialMode);
+    phoneDrive.service(cmdProcessor, serialMode);
+  }
 #endif
   // static 讓外部可用 sendJsonResponse
   static WebServerHandler *instance;
@@ -714,6 +720,7 @@ public:
     Student::attach(server,ws);
 #else
     panelSocket.begin(server);
+    phoneDrive.begin(server);
 #endif
     // 靜態檔案服務
     server.serveStatic("/", LittleFS, "/")

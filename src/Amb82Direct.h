@@ -99,8 +99,29 @@ inline void sendDrive() {
   stats().driveFrames = stats().driveFrames + 1;
 }
 
+// 錄影程式的回報。相機換回辨識程式後不再更新，呼叫端以時間判斷是否在線。
+constexpr uint32_t kRecorderFreshMs = 1500;
+inline driverelay::RecorderStatus &recorderSlot() { static driverelay::RecorderStatus s; return s; }
+inline volatile uint32_t &recorderAt() { static volatile uint32_t at = 0; return at; }
+inline void storeRecorder(const driverelay::RecorderStatus &status) {
+  const uint32_t now = millis();
+  portENTER_CRITICAL(&driveMux());
+  recorderSlot() = status;
+  recorderAt() = now ? now : 1;
+  portEXIT_CRITICAL(&driveMux());
+}
+inline bool recorder(driverelay::RecorderStatus &out) {
+  portENTER_CRITICAL(&driveMux());
+  out = recorderSlot();
+  const uint32_t at = recorderAt();
+  portEXIT_CRITICAL(&driveMux());
+  return at && int32_t(millis() - at) < int32_t(kRecorderFreshMs);
+}
+
 inline void rxTask(void *) {
   vision::Decoder decoder;
+  driverelay::RecorderParser recorderParser;
+  driverelay::RecorderStatus recorderStatus;
   vision::Sample sample;
   int previousMode = -1;
   for (;;) {
@@ -109,6 +130,7 @@ inline void rxTask(void *) {
     while (budget-- > 0 && Serial2.available() > 0) {
       const int byte = Serial2.read();
       if (byte < 0) break;
+      if (recorderParser.push(uint8_t(byte), recorderStatus)) storeRecorder(recorderStatus);
       if (!decoder.push(uint8_t(byte), sample)) continue;
       uint8_t frame[30];
       const int length = amb82link::toObservationFrame(sample, frame);
