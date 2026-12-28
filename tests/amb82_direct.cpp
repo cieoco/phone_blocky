@@ -83,6 +83,8 @@ int main() {
   none.resize(15, 0);
   link.feed(hexLine('!', none), 4100);
   assert(link.obs.read(3, 4101) == 1 && link.obs.read(4, 4101) == 0 && link.obs.read(6, 4101) == -1);
+  // AprilTag stays fresh for 700 ms; a slow camera must not make the block flicker.
+  assert(link.obs.read(3, 4799) == 1 && link.obs.read(3, 4800) == 0);
 
   // Objects: person 71% at (28,57) and a cup; class filter picks the right one.
   link.feed(hexLine('#', {2, 0, 71, 28, 57, 41, 60, 70, 20}), 5000);
@@ -94,6 +96,7 @@ int main() {
   // Empty but fresh result.
   link.feed(hexLine('#', {0}), 5100);
   assert(link.obs.read(13, 5101) == 1 && link.obs.read(14, 5101) == 0);
+  assert(link.obs.read(13, 5449) == 1 && link.obs.read(13, 5450) == 0);   // objects keep 350 ms
   // Interleaved noise (kit-net lines, partial frames) does not desynchronise decoding.
   const std::string noise = "@N0102\nXYZ!12\n#ZZ\n";
   link.feed(std::vector<uint8_t>(noise.begin(), noise.end()), 5200);

@@ -8,6 +8,10 @@ class VisionObservation {
 public:
   enum class Mode : uint8_t { Waiting, Stale, Color, Tag, Objects };
   struct Status { Mode mode; bool found; };
+  // AprilTag results arrive only about 3 times a second (gaps up to ~460 ms measured),
+  // so they need a longer limit than color and object results.
+  static constexpr uint32_t kFreshMs = 350, kTagFreshMs = 700;
+  static constexpr uint32_t freshMs(bool tagMode) { return tagMode ? kTagFreshMs : kFreshMs; }
 private:
   Mode mode = Mode::Waiting;
   AprilTagObservation tag;
@@ -18,7 +22,7 @@ private:
 public:
   void clear() { mode = Mode::Waiting; }
   Status status(uint32_t now) {
-    if (mode != Mode::Waiting && now - received >= 350) mode = Mode::Stale;
+    if (mode != Mode::Waiting && now - received >= freshMs(mode == Mode::Tag)) mode = Mode::Stale;
     const bool target = mode == Mode::Color ? found : mode == Mode::Tag ? tag.found() :
                         mode == Mode::Objects && objects.count() != 0;
     return {mode, target};

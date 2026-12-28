@@ -10,6 +10,7 @@
 #include <Arduino.h>
 #include <nvs.h>
 #include "Amb82Link.h"
+#include "VisionObservation.h"
 #include "config.h"
 
 namespace amb82direct {
@@ -26,12 +27,13 @@ inline bool ownsPin(int pin) { return enabled() && uartPin(pin); }
 enum class Startup { Off, UartError, TaskError, Ready };
 inline Startup &startup() { static Startup state = Startup::Off; return state; }
 inline bool ready() { return startup() == Startup::Ready; }
-inline const char *health(uint32_t frames, uint32_t age) {
+// 逾時門檻和積木讀值相同：AprilTag 模式較長。
+inline const char *health(uint32_t frames, uint32_t age, bool tagMode = false) {
   switch (startup()) {
     case Startup::Off: return "off";
     case Startup::UartError: return "uart_error";
     case Startup::TaskError: return "task_error";
-    default: return !frames ? "waiting" : age >= 350 ? "stale" : "live";
+    default: return !frames ? "waiting" : age >= VisionObservation::freshMs(tagMode) ? "stale" : "live";
   }
 }
 
@@ -57,6 +59,7 @@ using Sink = void (*)(const uint8_t *frame, int length);
 struct Stats {
   volatile uint32_t frames = 0;
   volatile uint32_t lastFrameMs = 0;
+  volatile bool tagMode = false;
   volatile uint32_t modeCommands = 0;
 };
 inline Stats &stats() {
@@ -81,6 +84,7 @@ inline void rxTask(void *) {
       uint8_t frame[30];
       const int length = amb82link::toObservationFrame(sample, frame);
       if (sink()) sink()(frame, length);
+      stats().tagMode = sample.tagMode;
       stats().frames = stats().frames + 1;
       stats().lastFrameMs = millis();
       const int mode = sample.objectMode ? 3 : sample.tagMode ? 2 : 1;

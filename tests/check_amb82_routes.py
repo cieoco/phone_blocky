@@ -90,6 +90,13 @@ int main(){
   assert(!strcmp(health(1,350),"stale") && boards[0].readVision(2,-1)==-1);
   boards[0].receiveDirectVision(camera,6);
   assert(!strcmp(health(2,0),"live") && boards[0].readVision(2,-1)==88);
+  // AprilTag keeps its own longer limit, for the block values and the health text alike.
+  uint8_t tag[16]={0x6b,1,0,7};
+  boards[0].receiveDirectVision(tag,16);
+  now+=699;
+  assert(!strcmp(health(3,699,true),"live") && boards[0].readVision(3,-1)==1 && boards[0].readVision(6,-1)==7);
+  now+=1;
+  assert(!strcmp(health(3,700,true),"stale") && boards[0].readVision(3,-1)==0 && boards[0].readVision(6,-1)==-1);
 }
 '''
 # Optional sibling checkout: exercise the host's actual reader mask and UART

@@ -535,7 +535,7 @@ public:
 #else
       String json = String("{\"relay\":false") +
 #endif
-                    ",\"health\":\"" + amb82direct::health(frames, age) + "\"" +
+                    ",\"health\":\"" + amb82direct::health(frames, age, amb82direct::stats().tagMode) + "\"" +
                     ",\"active\":" + (amb82direct::enabled() ? "true" : "false") +
                     ",\"stored\":" + (amb82direct::stored() ? "true" : "false") +
                     ",\"rx\":" + AMB82_UART_RX_PIN + ",\"tx\":" + AMB82_UART_TX_PIN +

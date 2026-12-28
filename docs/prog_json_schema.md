@@ -485,7 +485,7 @@ setup、if 分支與 repeat／while 迴圈同步執行；delay 與每圈迴圈�
 
 物件積木輸出 `{"command":"amb82_vision","field":"objFound","classId":39}`，需 `amb82_objects` 能力。classId 為 COCO 0–79 或 -1（全部）。每個 NPU 結果最多傳信心最高的七項。objFresh 不受類別篩選；objCount 是符合的數量。objFound 為 0／1；objClass、objScore（%）、objX、objY（畫面中心位置 0–100%，右、下為正）回傳符合類別且信心最高的一項。未找到、不同模式或逾時 350 ms 時，class/X/Y 回 -1，其餘回 0。新鮮但無目標時 objFresh 仍為 1。主控遙測為 `data.amb82.objects.{fresh,items}`。
 
-AprilTag 積木共用 `amb82_vision` 指令，需 `amb82_apriltag` 能力。欄位 `tagFresh`、`tagFound`、`tagPoseValid` 為 1／0。`tagId` 回傳第一個標籤 ID（0 也是有效 ID），未找到或 350 ms 未更新回 -1。平移 `tagXmm/tagYmm/tagZmm` 單位 mm，旋轉 `tagRoll10/tagPitch10/tagYaw10` 單位 0.1°，姿態無效時皆回 0。主控遙測對應 `data.amb82.aprilTag`。
+AprilTag 積木共用 `amb82_vision` 指令，需 `amb82_apriltag` 能力。欄位 `tagFresh`、`tagFound`、`tagPoseValid` 為 1／0。`tagId` 回傳第一個標籤 ID（0 也是有效 ID），未找到或 700 ms 未更新回 -1（AprilTag 辨識較慢，門檻比色標與物件的 350 ms 長）。平移 `tagXmm/tagYmm/tagZmm` 單位 mm，旋轉 `tagRoll10/tagPitch10/tagYaw10` 單位 0.1°，姿態無效時皆回 0。主控遙測對應 `data.amb82.aprilTag`。
 
 數值表達式 `{"command":"amb82_vision","field":"found"}` 讀取最近的色標觀測：I2C 版來自主控轉送；開啟 AMB82 直連時來自本板 UART2（RX GPIO32），桌上版也可使用。直連時 `capabilities` 另回 `amb82_direct:true`、`amb82_rx_pin`、`amb82_tx_pin`，且程式不得使用這兩支腳（錯誤 `amb82_uart_conflict`）。
 `found` 為 1 或 0，`bearing10` 為水平角（0.1°，右正），`distanceMm` 為由目標寬度估算的毫米。
