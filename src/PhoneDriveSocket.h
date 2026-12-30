@@ -173,14 +173,21 @@ class PhoneDriveSocket {
     const uint32_t age = now - amb82direct::stats().lastFrameMs;
     const uint32_t gap = who->gap;
     who->gap = 0;
-    char json[768];
+    char counts[96] = "null";     // 這一段五個、整張卡五個、整張卡的讀取狀態
+    driverelay::Coverage c;
+    if (amb82direct::coverage(c)) {
+      const auto &r = c.count[0], &a = c.count[1];
+      snprintf(counts, sizeof counts, "[%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u]", r[0], r[1], r[2], r[3], r[4],
+               a[0], a[1], a[2], a[3], a[4], c.state);
+    }
+    char json[896];
     std::lock_guard<std::mutex> lock(mutex_);
     const auto w = drive_.wheels();
     snprintf(json, sizeof json,
              "{\"t\":%u,\"error\":\"%s\",\"why\":\"%s\",\"mine\":%s,\"armed\":%s,\"notice\":%u,\"left\":%d,\"right\":%d,\"lm\":%d,\"rm\":%d,"
              "\"rec\":%s,\"link\":%s,\"vision\":%s,\"camera\":%s,\"card\":%u,\"drive\":%u,\"fault\":%u,\"run\":%u,\"photos\":%u,"
              "\"can\":%s,\"auto\":%d,\"an\":%u,\"ae\":%u,\"label\":%u,\"conf\":%u,"
-             "\"up\":%u,\"rr\":%u,\"rssi\":%d,\"direct\":%s,\"wd\":%u,\"lost\":%u,\"gap\":%u,\"hl\":%u,\"heap\":%u,\"low\":%u}",
+             "\"up\":%u,\"rr\":%u,\"rssi\":%d,\"direct\":%s,\"wd\":%u,\"lost\":%u,\"gap\":%u,\"hl\":%u,\"heap\":%u,\"low\":%u,\"cov\":%s}",
              unsigned(now), error ? error : "", blockedBy_ ? blockedBy_ : "", drive_.owner() == who->id ? "true" : "false",
              drive_.armed() ? "true" : "false", unsigned(drive_.notice()), w.left, w.right,
              drive_.leftMotor(), drive_.rightMotor(),
@@ -192,7 +199,7 @@ class PhoneDriveSocket {
              unsigned(esp_timer_get_time() / 1000000), unsigned(esp_reset_reason()),
              direct ? apRssi_.load() : staRssi_.load(), direct ? "true" : "false",
              unsigned(staDrops_.load()), unsigned(drive_.losses()), unsigned(gap), unsigned(drive_.halts()),
-             unsigned(ESP.getFreeHeap() / 1024), unsigned(ESP.getMinFreeHeap() / 1024));
+             unsigned(ESP.getFreeHeap() / 1024), unsigned(ESP.getMinFreeHeap() / 1024), counts);
     client->text(json);
   }
 

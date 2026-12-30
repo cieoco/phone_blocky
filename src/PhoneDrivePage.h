@@ -19,6 +19,13 @@ h1{font-size:20px;margin:0 0 12px}#s{font-size:26px;font-weight:700;margin:0}#d{
 label{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px}
 select{font:inherit;padding:6px}input[type=range]{flex:1;max-width:220px}input[type=checkbox]{width:24px;height:24px}
 details{margin-top:16px;border-top:1px solid #ccc;padding-top:12px}summary{font-weight:700;min-height:32px}
+#v{border-top:1px solid #ccc;padding-top:12px;margin-top:4px}h2{font-size:18px;margin:0 0 4px}#v p{margin:0 0 8px}#v #vn{margin-top:8px}
+#vb{display:grid;grid-template-columns:auto 1fr auto auto;gap:6px 10px;align-items:center}
+#vb div{height:14px;border-radius:7px;background:#ddd;position:relative;overflow:hidden}
+#vb div:after{content:"";position:absolute;left:15%;top:0;bottom:0;width:2px;background:#111}
+#vb i{display:block;height:100%;background:#1a7f37}#vb .low i{background:#b35900}#vb .bad i{background:#c00}
+#vb span{text-align:right;font-variant-numeric:tabular-nums}#vb b.bad{color:#c00}#vb b.low{color:#b35900}#vb b.ok{color:#1a7f37}
+#k label{justify-content:flex-start}#k input{flex:none}#k button{padding:8px;margin-bottom:12px}#k{margin-bottom:12px}
 </style>
 <h1>開車</h1>
 <p id="s" role="status">連線中</p><p id="d"></p>
@@ -26,6 +33,14 @@ details{margin-top:16px;border-top:1px solid #ccc;padding-top:12px}summary{font-
 <figure><div id="w" role="application" aria-label="方向：往左或往右"><i></i></div><figcaption>方向</figcaption></figure></div>
 <div class="row"><button id="b" disabled>開始錄影</button><button id="a" disabled>自動駕駛</button></div>
 <div class="row"><button id="e">停車</button></div>
+<section id="v" hidden><h2>訓練照片</h2><p id="vt"></p><div id="vb"></div><p id="vn"></p></section>
+<details id="k"><summary>要錄的開法 <span id="kc"></span></summary><p>這裡由你自己勾選，車子不會判斷。</p>
+<label><input type="checkbox">順時針繞幾圈</label>
+<label><input type="checkbox">逆時針繞幾圈</label>
+<label><input type="checkbox">從左邊線開回中間</label>
+<label><input type="checkbox">從右邊線開回中間</label>
+<p>練習開回中間時，先停止錄影，把車開到邊線，再開始錄影並開回來。這樣才不會錄到開向邊線的動作。</p>
+<button id="kr">全部取消勾選</button></details>
 <label>最高動力 <span id="pv"></span><input id="p" type="range" min="20" max="100" step="5"></label>
 <label>自動駕駛速度 <span id="av"></span><input id="q" type="range" min="20" max="100" step="5"></label>
 <details><summary>輪子設定</summary>
@@ -49,6 +64,8 @@ LABEL=['左轉','右轉','微左','微右','直走'],
 AUTOFAULT=['','找不到 SD 卡。','SD 卡裡沒有模型檔 NN_MDL/imgclassification.nb。','模型檔的格式不對，請重新轉換。','模型無法啟動，請重新開啟相機電源。'],
 AUTONOTE=['','相機沒有開始辨識，車子沒有動。','相機沒有新的結果，車子已停下。','','你碰到搖桿，已經換回手動。','自動駕駛已停止。'];
 RESET={3:'程式要求重新開機',4:'程式錯誤',5:'程式卡住',6:'程式卡住',7:'程式卡住',9:'電壓不足'};
+// 訓練程式每個方向至少要 30 張（sort_drive.py），建議 200 張以上。順序是相機送來的索引
+const LEAST=30,GOOD=200,ORDER=[[0,'左'],[2,'微左'],[4,'直走'],[3,'微右'],[1,'右']];
 let st=null,at=0,x=0,y=0,cfg={p:60,q:30},wheels='',timed=0;
 try{const o=JSON.parse(localStorage.getItem('phoneDrive')||'{}');cfg.p=Math.min(100,Math.max(20,+o.p||60));cfg.q=Math.min(100,Math.max(20,+o.q||30))}catch(e){}
 function save(){try{localStorage.setItem('phoneDrive',JSON.stringify(cfg))}catch(e){}}
@@ -105,6 +122,21 @@ $('h').textContent=logs.join('\n')||'還沒有停車紀錄。';
 $('s').textContent=s;$('d').textContent=d;$('c').className=mine?'':'off';
 const rec=ok&&st.rec;$('b').textContent=rec?'停止錄影':'開始錄影';
 $('b').disabled=!(rec||(mine&&st.armed&&!st.auto&&st.camera&&st.card!=0&&st.card!=3))}
+function cover(){const c=live()&&!st.auto&&st.camera&&st.card!=0&&st.card!=4&&st.cov;$('v').hidden=!c;if(!c)return;
+const all=c[10]===1,rows=ORDER.map(([i,name])=>({name,run:c[i],n:all?c[5+i]:c[i]})),few=rows.filter(r=>r.n<LEAST),more=rows.filter(r=>r.n<GOOD);
+$('vt').textContent=!all?'':few.length?'還不能訓練，請先補：'+few.map(r=>r.name+'（差 '+(LEAST-r.n)+' 張）').join('、')+'。':
+more.length?'張數已經可以訓練，建議再補：'+more.map(r=>r.name).join('、')+'。':'五個方向的張數都足夠。';
+$('vb').innerHTML=rows.map(r=>{const k=r.n<LEAST?'bad':r.n<GOOD?'low':'ok';
+return'<span>'+r.name+'</span><div class="'+k+'"><i style="width:'+Math.min(100,r.n/GOOD*100)+'%"></i></div><span>'+r.n+' 張</span><b class="'+k+'">'+{bad:'不夠',low:'可再補',ok:'足夠'}[k]+'</b>'}).join('');
+$('vn').textContent=(all?'整張卡的合計，黑線是最少 30 張，滿格是 200 張。這一段：'+rows.map(r=>r.name+' '+r.run).join('、')+'。':
+c[10]===2?'讀不到卡上以前的照片，這裡只算這一段。':'還沒讀完卡上以前的照片，這裡只算這一段。'+(st.card==2?'停止錄影後會繼續讀。':''))}
+// 要錄的開法，由人勾選，只存在這支手機
+const ticks=[...document.querySelectorAll('#k input')];
+function ticked(){$('kc').textContent=ticks.filter(t=>t.checked).length+'/'+ticks.length}
+function keep(){ticked();try{localStorage.setItem('phoneDriveTodo',JSON.stringify(ticks.map(t=>t.checked)))}catch(e){}}
+try{JSON.parse(localStorage.getItem('phoneDriveTodo')||'[]').forEach((v,i)=>{if(ticks[i])ticks[i].checked=!!v})}catch(e){}
+for(const t of ticks)t.onchange=keep;
+$('kr').onclick=()=>{for(const t of ticks)t.checked=false;keep()};ticked();
 function dial(i){if(document.hidden||links[i])return;const w=new WebSocket('ws://'+location.host+'/drive-ws'),l={w,at:performance.now()};links[i]=l;
 w.onopen=()=>w.send('H,'+sid);
 w.onmessage=e=>{let v;try{v=JSON.parse(e.data)}catch(_){return}at=l.at=performance.now();
@@ -146,6 +178,6 @@ $('nn').textContent=v.direct?'現在：手機直接連車子「'+v.name+'」，�
 $('nd').onchange=hint;
 $('ns').onclick=()=>{$('ns').disabled=true;fetch('/api/car-wifi',{method:'POST',body:new URLSearchParams({direct:$('nd').value,channel:$('nc').value})}).then(r=>{
 $('ne').textContent=r.ok?'已儲存，車子正在重新開機。':r.status===409?'車子正在動、錄影或由主控控制，請先停下來。':'沒有儲存成功，請再試一次。';$('ns').disabled=r.ok}).catch(()=>{$('ne').textContent='連不到車子，不確定有沒有儲存。';$('ns').disabled=false})};
-setInterval(show,500);form();connect();
+setInterval(()=>{show();cover()},500);form();connect();
 </script></html>
 )html";

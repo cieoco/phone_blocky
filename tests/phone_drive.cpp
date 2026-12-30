@@ -202,6 +202,19 @@ int main() {
   snprintf(line, sizeof line, "@A20B4035807%02X\n", [] { uint8_t v[5] = {0x20, 0xB4, 3, 0x58, 7}; return driverelay::crc8(v, 5); }());
   assert(feed() == 'A' && a.state == 2 && !a.error && a.steering == -76 && a.label == 3 && a.confidence == 88 && a.sequence == 7);
   assert(!push()); line[3] ^= 1; assert(!feed());
+  // 每個方向的張數：十個都收到才顯示，不合理的不收
+  driverelay::Coverage c;
+  auto count = [&](unsigned v0, unsigned v1, unsigned n) {
+    const uint8_t v[5] = {uint8_t(v0), uint8_t(v1), uint8_t(n >> 8), uint8_t(n), 0};
+    snprintf(line, sizeof line, "@C%02X%02X%02X%02X00%02X\n", v[0], v[1], v[2], v[3], driverelay::crc8(v, 5));
+    kind = 0; for (const char *t = line; *t; ++t) if (char k = p.push(uint8_t(*t), s, a, c)) kind = k; return kind;
+  };
+  for (unsigned i = 0; i < 10; ++i) { assert(!c.complete()); assert(count(i / 5 << 4 | i % 5, 1, 1000 * i) == 'C'); }
+  assert(c.complete() && c.state == 1 && c.count[0][3] == 3000 && c.count[1][4] == 9000 && s.photos == 1234);
+  assert(count(0, 0, 1) == 'C' && !c.complete());
+  for (unsigned i = 0; i < 10; ++i) count(i / 5 << 4 | i % 5, 1, 1000 * i);
+  assert(c.complete());
+  assert(!count(0x20, 1, 5) && !count(0x05, 1, 5) && !count(0x10, 3, 5) && c.count[1][0] == 5000);
   uint8_t clock[6]; driverelay::packClock(0x6B341256u, clock);
   assert(clock[0] == 0x6B && clock[3] == 0x56 && driverelay::crc8(clock, 5) == clock[5]);
   puts("PASS phone drive");

@@ -95,17 +95,30 @@ struct AutoStatus {
   uint8_t confidence = 0;  // 0..100
   uint8_t sequence = 0;    // 有新結果才會改變
 };
+// 每個方向存了幾張照片："@C" + 12 個十六進位字元 + LF，十個數字輪流送，約 1.3 秒一輪。
+// 六個 bytes：範圍（高 4 位：0 這一段、1 整張卡）與方向（低 4 位，順序同 AutoStatus.label）、
+// 整張卡的讀取狀態、張數（16 位）、0、CRC-8/ATM。
+struct Coverage {
+  uint16_t count[2][5] = {{0}, {0}};
+  uint8_t state = 0;       // 0 還在讀卡、1 讀完、2 讀不到
+  uint16_t seen = 0;       // 收過哪幾個數字（位元），全部收到才顯示
+  bool complete() const { return seen == 0x3ff; }
+};
 class RecorderParser {
 public:
   bool push(uint8_t c, RecorderStatus &out) {
     AutoStatus ignored;
     return push(c, out, ignored) == 'R';
   }
-  // 收到完整且正確的一行時，回傳它的種類（'R' 或 'A'），否則回傳 0。
   char push(uint8_t c, RecorderStatus &out, AutoStatus &drive) {
+    Coverage ignored;
+    return push(c, out, drive, ignored);
+  }
+  // 收到完整且正確的一行時，回傳它的種類（'R'、'A' 或 'C'），否則回傳 0。
+  char push(uint8_t c, RecorderStatus &out, AutoStatus &drive, Coverage &coverage) {
     if (c == '@') { used_ = 0; active_ = true; return 0; }
     if (!active_) return 0;
-    if (c == '\n') { active_ = false; return used_ == kLine - 2 && decode(out, drive) ? text_[0] : 0; }
+    if (c == '\n') { active_ = false; return used_ == kLine - 2 && decode(out, drive, coverage) ? text_[0] : 0; }
     if (used_ >= kLine - 2) { active_ = false; return 0; }
     text_[used_++] = char(c);
     return 0;
@@ -115,8 +128,8 @@ private:
   uint8_t used_ = 0;
   bool active_ = false;
   static int nibble(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
-  bool decode(RecorderStatus &out, AutoStatus &drive) const {
-    if (text_[0] != 'R' && text_[0] != 'A') return false;
+  bool decode(RecorderStatus &out, AutoStatus &drive, Coverage &coverage) const {
+    if (text_[0] != 'R' && text_[0] != 'A' && text_[0] != 'C') return false;
     uint8_t b[kBytes];
     for (int i = 0; i < kBytes; ++i) {
       const int hi = nibble(text_[1 + 2 * i]), lo = nibble(text_[2 + 2 * i]);
@@ -124,6 +137,15 @@ private:
       b[i] = uint8_t(hi << 4 | lo);
     }
     if (crc8(b, kBytes - 1) != b[kBytes - 1]) return false;
+    if (text_[0] == 'C') {
+      const int scope = b[0] >> 4, label = b[0] & 15;
+      if (scope > 1 || label > 4 || b[1] > 2) return false;
+      coverage.count[scope][label] = uint16_t(b[2] << 8 | b[3]);
+      if (coverage.state != b[1]) coverage.seen = 0;   // 剛讀完卡，等新的十個數字都到齊
+      coverage.state = b[1];
+      coverage.seen |= uint16_t(1 << (scope * 5 + label));
+      return true;
+    }
     if (text_[0] == 'A') {
       if ((b[0] >> 4) > 3 || b[2] > 4 || b[3] > 100) return false;
       drive.state = b[0] >> 4; drive.error = b[0] & 15; drive.steering = int8_t(b[1]);

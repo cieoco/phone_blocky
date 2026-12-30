@@ -145,6 +145,24 @@ inline bool autodrive(driverelay::AutoStatus &out) {
   return slot.at && int32_t(millis() - slot.at) < int32_t(kRecorderFreshMs);
 }
 
+// 每個方向的張數。舊版錄影程式不送，coverage() 會回傳 false。
+struct CoverageSlot { driverelay::Coverage counts; uint32_t at = 0; };
+inline CoverageSlot &coverageSlot() { static CoverageSlot slot; return slot; }
+inline void storeCoverage(const driverelay::Coverage &counts) {
+  const uint32_t now = millis();
+  portENTER_CRITICAL(&driveMux());
+  coverageSlot().counts = counts;
+  coverageSlot().at = now ? now : 1;
+  portEXIT_CRITICAL(&driveMux());
+}
+inline bool coverage(driverelay::Coverage &out) {
+  portENTER_CRITICAL(&driveMux());
+  const CoverageSlot slot = coverageSlot();
+  portEXIT_CRITICAL(&driveMux());
+  out = slot.counts;
+  return slot.at && out.complete() && int32_t(millis() - slot.at) < int32_t(kRecorderFreshMs);
+}
+
 // 手機的當地時間。每秒轉送一次，相機重新開機後也能很快取得。只送給錄影程式。
 struct Clock { uint32_t seconds = 0, at = 0; };
 inline Clock &clockSlot() { static Clock c; return c; }
@@ -186,6 +204,7 @@ inline void rxTask(void *) {
   driverelay::RecorderParser recorderParser;
   driverelay::RecorderStatus recorderStatus;
   driverelay::AutoStatus autoStatus;
+  driverelay::Coverage counts;
   vision::Sample sample;
   int previousMode = -1;
   for (;;) {
@@ -195,9 +214,10 @@ inline void rxTask(void *) {
     while (budget-- > 0 && Serial2.available() > 0) {
       const int byte = Serial2.read();
       if (byte < 0) break;
-      const char kind = recorderParser.push(uint8_t(byte), recorderStatus, autoStatus);
+      const char kind = recorderParser.push(uint8_t(byte), recorderStatus, autoStatus, counts);
       if (kind == 'R') storeRecorder(recorderStatus);
       else if (kind == 'A') storeAuto(autoStatus);
+      else if (kind == 'C') storeCoverage(counts);
       if (!decoder.push(uint8_t(byte), sample)) continue;
       uint8_t frame[30];
       const int length = amb82link::toObservationFrame(sample, frame);

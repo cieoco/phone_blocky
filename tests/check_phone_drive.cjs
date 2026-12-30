@@ -51,7 +51,7 @@ const html = fs.readFileSync(path.join(__dirname, '../src/PhoneDrivePage.h'), 'u
   await p.click('#b'); await text('s', '錄影中，27 張'); await text('b', '停止錄影');
   if (process.argv[2]) await p.screenshot({path: process.argv[2]});
   await p.click('#b'); await text('d', '可以錄影或拔卡'); await text('d', '第 3 段存了 27 張');
-  await p.click('summary'); const sentM = () => p.evaluate(() => sent.filter(x => x[0] === 'M').pop());
+  await p.click('summary:has-text("輪子設定")'); const sentM = () => p.evaluate(() => sent.filter(x => x[0] === 'M').pop());
   await p.selectOption('#l', '4'); assert.equal(await sentM(), 'M,-4,-3');   // 選到同一顆時自動對調
   await p.waitForTimeout(150); await p.uncheck('#ri'); assert.equal(await sentM(), 'M,-4,3');
   await p.waitForTimeout(150); assert.equal(await wheels(), '4,true,3,false');
@@ -86,6 +86,21 @@ const html = fs.readFileSync(path.join(__dirname, '../src/PhoneDrivePage.h'), 'u
   await p.evaluate(() => { mute = true; }); await text('s', '連不到車子'); assert(await disabled());
   await p.waitForFunction(() => opened > 1, null, {timeout: 6000});
   await p.evaluate(() => { mute = false; }); await text('s', '可以開車');
+  // 每個方向的張數。相機的順序是左、右、微左、微右、直走
+  assert(!await p.isVisible('#v'));                             // 舊相機程式不送
+  const names = () => p.evaluate(() => [...document.querySelectorAll('#vb span:nth-child(4n+1)')].map(x => x.textContent).join());
+  await set({cov: [5, 0, 12, 3, 40, 29, 30, 199, 200, 900, 1]}); await text('vt', '還不能訓練，請先補：左（差 1 張）。');
+  assert.equal(await names(), '左,微左,直走,微右,右'); await text('vb', '29 張不夠'); await text('vb', '199 張可再補');
+  await text('vb', '200 張足夠'); await text('vn', '這一段：左 5、微左 12、直走 40、微右 3、右 0。');
+  if (process.argv[6]) await p.screenshot({path: process.argv[6], fullPage: true});
+  await set({cov: [5, 0, 12, 3, 40, 30, 30, 200, 200, 900, 1]}); await text('vt', '建議再補：左、右。');
+  await set({cov: [5, 0, 12, 3, 40, 200, 200, 200, 200, 900, 1]}); await text('vt', '都足夠');
+  await set({cov: [5, 0, 12, 3, 40, 900, 900, 900, 900, 900, 0]}); await text('vn', '還沒讀完'); await text('vb', '5 張不夠');
+  assert.equal(await p.textContent('#vt'), '');                 // 總數還不知道時，不說能不能訓練
+  await set({card: 4}); await p.waitForTimeout(700); assert(!await p.isVisible('#v')); await set({card: 1, cov: null});
+  await p.click('#k summary'); await p.check('#k label:nth-of-type(2) input'); await text('kc', '1/4');
+  await p.reload(); await text('s', '可以開車'); await text('kc', '1/4');
+  await p.click('#k summary'); await p.click('#kr'); await text('kc', '0/4');
   // 停車原因：重新開機、基地台斷線、命令晚到要分得出來
   const first = () => p.evaluate(() => { show(); return h.textContent.split('\n')[0]; });
   await set({up: 100, rr: 1, rssi: -72, direct: false, wd: 0, lost: 0, gap: 50, hl: 0, heap: 120, low: 90, an: 0}); await p.waitForTimeout(150);
