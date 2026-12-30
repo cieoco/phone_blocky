@@ -135,9 +135,10 @@ int main() {
     uint32_t last = t; r.c.drive(1, 0, 0, t);
     for (int i = 1; i < 50; ++i) { if (i % 10 == 0) ++a.sequence; r.c.autoReport(a, last + i * 10); r.run(last + i * 10); }
     assert(!still()); ++a.sequence; r.c.autoReport(a, last + 500); r.run(last + 500);
-    assert(still() && !r.c.owner() && !r.c.autoState()); t = last + 1000;
+    assert(still() && !r.c.owner() && !r.c.autoState() && r.c.losses() == 1); t = last + 1000;
     while ((t - base) % 50) t += 10;
 
+    assert(!r.c.halts());
     // 停車、碰搖桿、停止、換輪子、程式接手、網頁關閉都會停。
     for (int why = 0; why < 6; ++why) {
       assert(!start()); step(300, true); assert(!still());

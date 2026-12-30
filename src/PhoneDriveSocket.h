@@ -1,5 +1,8 @@
 #pragma once
 #include <ESPAsyncWebServer.h>
+#include <atomic>
+#include <esp_system.h>
+#include <esp_timer.h>
 #include <mutex>
 #include <nvs.h>
 #include "Amb82Direct.h"
@@ -15,12 +18,16 @@
 // A,油門 開始自動駕駛（A,0 停止）、T,秒數 手機的當地時間（1970 年起）。
 class PhoneDriveSocket {
   static constexpr int kPeers = 4;
-  struct Peer { uint32_t id = 0, seenAt = 0, repliedAt = 0; };
+  struct Peer { uint32_t id = 0, seenAt = 0, repliedAt = 0, gap = 0; };   // gap：上次回覆後，手機訊息的最長間隔
   AsyncWebSocket ws_{"/drive-ws"};
   std::mutex mutex_;
   phonedrive::Controller drive_;
   Peer peers_[kPeers];                 // 只由 AsyncTCP 使用
   const char *blockedBy_ = nullptr;
+  // 由網路工作更新，回報給開車頁判斷停車原因。
+  std::atomic<int> staRssi_{0}, apRssi_{0};
+  std::atomic<uint32_t> apIp_{0}, staDrops_{0};
+  std::atomic<bool> driving_{false};
 
   Peer *peer(uint32_t id) {
     for (auto &p : peers_) if (p.id == id) return &p;
@@ -82,6 +89,7 @@ class PhoneDriveSocket {
   void received(AsyncWebSocketClient *client, const char *text, uint32_t now) {
     Peer *p = peer(client->id());
     if (!p) return;
+    if (now - p->seenAt > p->gap) p->gap = now - p->seenAt;
     p->seenAt = now;
     const char *error = nullptr;
     driverelay::RecorderStatus camera;
@@ -115,13 +123,17 @@ class PhoneDriveSocket {
     p->repliedAt = now;
     if (client->queueIsFull()) return;
     const uint32_t age = now - amb82direct::stats().lastFrameMs;
-    char json[480];
+    const uint32_t gap = p->gap;
+    p->gap = 0;
+    const bool direct = (uint32_t(client->remoteIP()) & 0xffffff) == (apIp_.load() & 0xffffff);   // 手機直接連車子的熱點
+    char json[640];
     std::lock_guard<std::mutex> lock(mutex_);
     const auto w = drive_.wheels();
     snprintf(json, sizeof json,
              "{\"error\":\"%s\",\"why\":\"%s\",\"mine\":%s,\"armed\":%s,\"notice\":%u,\"left\":%d,\"right\":%d,\"lm\":%d,\"rm\":%d,"
              "\"rec\":%s,\"link\":%s,\"vision\":%s,\"camera\":%s,\"card\":%u,\"drive\":%u,\"fault\":%u,\"run\":%u,\"photos\":%u,"
-             "\"can\":%s,\"auto\":%d,\"an\":%u,\"ae\":%u,\"label\":%u,\"conf\":%u}",
+             "\"can\":%s,\"auto\":%d,\"an\":%u,\"ae\":%u,\"label\":%u,\"conf\":%u,"
+             "\"up\":%u,\"rr\":%u,\"rssi\":%d,\"direct\":%s,\"wd\":%u,\"lost\":%u,\"gap\":%u,\"hl\":%u,\"heap\":%u,\"low\":%u}",
              error ? error : "", blockedBy_ ? blockedBy_ : "", drive_.owner() == client->id() ? "true" : "false",
              drive_.armed() ? "true" : "false", unsigned(drive_.notice()), w.left, w.right,
              drive_.leftMotor(), drive_.rightMotor(),
@@ -129,7 +141,11 @@ class PhoneDriveSocket {
              amb82direct::stats().frames && age < amb82direct::kRecognitionQuietMs ? "true" : "false",
              online ? "true" : "false", camera.card, camera.drive, camera.error, camera.run, camera.photos,
              canAuto ? "true" : "false", drive_.autoState(), unsigned(drive_.autoNotice()), drive_.autoError(),
-             vision.label, vision.confidence);
+             vision.label, vision.confidence,
+             unsigned(esp_timer_get_time() / 1000000), unsigned(esp_reset_reason()),
+             direct ? apRssi_.load() : staRssi_.load(), direct ? "true" : "false",
+             unsigned(staDrops_.load()), unsigned(drive_.losses()), unsigned(gap), unsigned(drive_.halts()),
+             unsigned(ESP.getFreeHeap() / 1024), unsigned(ESP.getMinFreeHeap() / 1024));
     client->text(json);
   }
 
@@ -160,6 +176,9 @@ public:
     });
   }
   void hostTakeover() { ws_.closeAll(); }
+  bool driving() const { return driving_.load(); }
+  void networkStatus(int staRssi, int apRssi, uint32_t apIp) { staRssi_ = staRssi; apRssi_ = apRssi; apIp_ = apIp; }
+  void stationDropped() { ++staDrops_; }
 
   // 只在 jsonTask 呼叫，約每 10 ms 一次；積木程式等待時也會呼叫。
   void service(CommandProcessor &proc, bool serialMode) {
@@ -169,6 +188,7 @@ public:
     driverelay::AutoStatus vision;
     const bool canAuto = amb82direct::autodrive(vision);
     phonedrive::Output out;
+    int others = 0;                      // 別的網頁關閉時要停的馬達（位元）
     {
       std::lock_guard<std::mutex> lock(mutex_);
       const uint32_t now = millis();
@@ -177,8 +197,11 @@ public:
       if (canAuto) drive_.autoReport(vision, now);
       blockedBy_ = blocked;
       out = drive_.tick(now, blocked != nullptr);
-      proc.setPhoneDriving(drive_.owner() != 0);
+      if (proc.takeOtherPageClosed()) others = 0x1e & ~(1 << abs(drive_.leftMotor()) | 1 << abs(drive_.rightMotor()));
+      driving_ = drive_.owner() != 0;
+      proc.setPhoneDriving(driving_);
     }
+    for (int m = 1; m <= 4; ++m) if (others >> m & 1) proc.i2cSetPwm(m, 0);
     for (int i = 0; i < 2; ++i) if (out.stop[i]) proc.i2cSetPwm(out.stop[i], 0);
     for (int i = 0; i < 2; ++i) if (out.motor[i]) proc.i2cSetPwm(out.motor[i], out.duty[i]);
     if (out.send) amb82direct::queueDrive(out.packet, sizeof out.packet, out.detail);

@@ -380,7 +380,7 @@ private:
   }
   volatile bool pendingProgram = false;
   uint32_t pendingRunId = 0;
-  std::atomic<bool> phoneDriving{false}, phoneDriveHalt{false}, setupRunning{false};
+  std::atomic<bool> phoneDriving{false}, phoneDriveHalt{false}, otherPageClosed{false}, setupRunning{false};
   std::atomic<uint8_t> programState{0}; // idle, running, armed for match
   SemaphoreHandle_t progMutex = nullptr;
   MotorRuntimeState motorState[NUM_MOTORS + 1];
@@ -1773,6 +1773,15 @@ public:
     return sysIdActive ? "tuning" : nullptr;
   }
   void setPhoneDriving(bool on) { phoneDriving.store(on); }
+  // 開車時，別的網頁（積木、搖桿）關閉或逾時只停它自己開的馬達，不能把手機開的車停下。
+  // 開車頁有自己的 0.5 秒斷線停車；別的網頁按下「停止」仍會停車。回傳 false 代表沒有人在開車。
+  bool closeOtherPage()
+  {
+    if (!phoneDriving.load()) return false;
+    otherPageClosed.store(true);
+    return true;
+  }
+  bool takeOtherPageClosed() { return otherPageClosed.exchange(false); }
   bool takePhoneDriveHalt() { return phoneDriveHalt.exchange(false); }
 
   void applyPendingProgramIfAny()

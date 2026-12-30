@@ -84,6 +84,18 @@ const html = fs.readFileSync(path.join(__dirname, '../src/PhoneDrivePage.h'), 'u
   await p.evaluate(() => { mute = true; }); await text('s', '連不到車子'); assert(await disabled());
   await p.waitForFunction(() => opened > 1, null, {timeout: 6000});
   await p.evaluate(() => { mute = false; }); await text('s', '可以開車');
+  // 停車原因：重新開機、基地台斷線、命令晚到要分得出來
+  const first = () => p.evaluate(() => { show(); return h.textContent.split('\n')[0]; });
+  await set({up: 100, rr: 1, rssi: -72, direct: false, wd: 0, lost: 0, gap: 50, hl: 0, heap: 120, low: 90, an: 0}); await p.waitForTimeout(150);
+  await set({lost: 1, gap: 900}); await text('d', '手機的命令晚到 0.9 秒，訊號 -72 dBm'); await p.waitForTimeout(150);
+  await set({wd: 1, lost: 2}); await p.waitForTimeout(150); assert((await first()).includes('基地台斷線'));
+  await set({up: 2, rr: 9, wd: 0, lost: 0}); await p.waitForTimeout(150); assert((await first()).includes('重新開機（電壓不足）'));
+  await set({hl: 1}); await p.waitForTimeout(150); assert((await first()).includes('其他網頁'));
+  await set({an: 2}); await p.waitForTimeout(150); assert((await first()).includes('沒有新的結果')); await set({an: 0});
+  const count = await p.evaluate(() => logs.length); await p.waitForTimeout(500);
+  assert.equal(await p.evaluate(() => logs.length), count);     // 沒有新事件就不再記
+  await p.evaluate(() => drop('測試')); await p.evaluate(() => connect()); await p.waitForTimeout(200);
+  assert((await first()).includes('測試')); assert((await p.evaluate(() => g.textContent)).includes('弱'));
   for (const [width, height] of [[320, 560], [375, 760], [812, 375]]) {
     await p.setViewportSize({width, height});
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'width ' + width);

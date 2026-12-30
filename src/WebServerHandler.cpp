@@ -282,6 +282,9 @@ void WebServerHandler::stopAllMotors() {
   // 配件交給主控時，關掉本板網頁不影響主控正在操作的輸出。
   if (accessoryOwner().hostOwns()) return;
 #endif
+#if !COMPETITION_COMPETITOR
+  if (cmdProcessor.closeOtherPage()) return;
+#endif
   Serial.println("[WebSocket] 連接中斷，停止所有馬達");
   String stopCommand = "{\"cmd\":\"stop\"}";
 #if COMPETITION_COMPETITOR

@@ -20,6 +20,7 @@
 #include <LittleFS.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <esp_wifi.h>
 #include <cstring>
 #include <mutex>
 
@@ -112,6 +113,20 @@ private:
   static constexpr unsigned long STA_RETRY_MAX_MS = 60000;
   static constexpr size_t kMaxSsidBytes = 32;   // 802.11 SSID 上限，超過 softAP() 直接失敗
 
+#if !COMPETITION_COMPETITOR
+  uint32_t signalAt = 0;
+  // 每秒記一次訊號強度給開車頁。
+  void sampleSignal(uint32_t now) {
+    if (now - signalAt < 1000) return;
+    signalAt = now;
+    int ap = 0;
+    wifi_sta_list_t list;
+    if ((WiFi.getMode() & WIFI_AP) && esp_wifi_ap_get_sta_list(&list) == ESP_OK)
+      for (int i = 0; i < list.num; ++i) if (!i || list.sta[i].rssi < ap) ap = list.sta[i].rssi;
+    phoneDrive.networkStatus(WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0, ap, uint32_t(WiFi.softAPIP()));
+  }
+#endif
+
   bool startAccessPoint() {
     String apName = buildBroadcastAPName();
 
@@ -200,7 +215,7 @@ private:
       return true;
     }
     server.begin();  // Reuse the existing routes and WebSocket handler.
-    WiFi.setAutoReconnect(true);
+    WiFi.setAutoReconnect(false);   // 由 wifiTick() 重試
     staRetryBackoff = 0;
     staRetryAt = now ? now : 1;
     accessoryRadioSuspended = false;
@@ -422,7 +437,9 @@ public:
     staSsid = wifiSSID;
     staPassword = wifiPassword;
     WiFi.mode(WIFI_AP_STA);
-    WiFi.setAutoReconnect(!Student::paired());
+    // 省電模式會讓電台休眠，手機的命令會晚到。
+    WiFi.setSleep(false);
+    WiFi.setAutoReconnect(!Student::paired());   // 只用在下面開機等待的 10 秒
     Student::stationConfigured(staSsid.length()>0);
     if(Student::paired() || Student::managed()){staSsid="";staPassword="";WiFi.disconnect(false,false);}
     if (staSsid.length() > 0 && staPassword.length() > 0) {
@@ -459,6 +476,9 @@ public:
                      "（本韌體目前不支援無密碼的開放網路）");
     }
 
+    // 開機後的重連只由 wifiTick() 負責。內建的自動重連找不到基地台時會一直換頻道掃描，
+    // 直接連車子熱點的手機會收不到訊號。
+    WiFi.setAutoReconnect(false);
     startAccessPoint();
 
     // 系統重啟API
@@ -944,6 +964,9 @@ public:
     if (serviceHostNetwork(now) || syncAccessoryRadio(now)) return;
     if (!cmdProcessor.networkSettingsError() && cmdProcessor.takeNetworkReload(now)) reloadNetworkSettings(now);
 #endif
+#if !COMPETITION_COMPETITOR
+    sampleSignal(now);
+#endif
     if (Student::paired() || Student::managed() || staSsid.length() == 0 || staPassword.length() == 0) return;
 
     if (WiFi.status() == WL_CONNECTED) {
@@ -960,14 +983,19 @@ public:
 
     if (staWasConnected) {
       staWasConnected = false;
-      staRetryBackoff = STA_RETRY_MIN_MS;
-      staRetryAt = now + staRetryBackoff;
-      Serial.printf("[WiFi] STA 斷線（%s），%lu 秒後重試\n",
-                    staReasonText(WiFi.status()), staRetryBackoff / 1000);
-      return;
+      staRetryBackoff = 0;
+      staRetryAt = now ? now : 1;   // 第一次馬上重連，之後才退避
+      Serial.printf("[WiFi] STA 斷線（%s），馬上重試\n", staReasonText(WiFi.status()));
+#if !COMPETITION_COMPETITOR
+      phoneDrive.stationDropped();
+#endif
     }
 
     if (staRetryAt == 0 || (long)(now - staRetryAt) < 0) return;
+#if !COMPETITION_COMPETITOR
+    // 重連要換頻道掃描。手機正從車子的熱點開車時先不找基地台，關掉開車頁後再找。
+    if (phoneDrive.driving() && WiFi.softAPgetStationNum()) return;
+#endif
 
     // 退避：5s → 10s → 20s → 40s → 60s 上限。不無限縮短間隔，免得連不上的
     // 板子一直重打 WiFi 堆疊，拖累同時在跑的 Web 伺服器與（從機模式的）I2C。

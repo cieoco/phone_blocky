@@ -132,14 +132,14 @@ public:
   }
   // 相機回報錯誤時取消錄影，修好後要重新按。
   void cameraError(uint32_t now) { if (record_ && now - recordAt_ >= kRecordGraceMs) record_ = false; }
-  void halt() { if (owner_) release(Notice::Halted, false); }
+  void halt() { if (owner_) { ++halts_; release(Notice::Halted, false); } }
   void disconnected(uint32_t client) { if (client && owner_ == client) release(Notice::Lost, true); }
 
   Output tick(uint32_t now, bool blocked) {
     blocked_ = blocked;
     if (owner_ && blocked) release(Notice::Blocked, true);
     // 命令可能在取得 now 之後才寫入，所以用有號數比較。
-    if (owner_ && int32_t(now - lastAt_) >= int32_t(kTimeoutMs)) release(Notice::Lost, true);
+    if (owner_ && int32_t(now - lastAt_) >= int32_t(kTimeoutMs)) { ++losses_; release(Notice::Lost, true); }
     if (auto_) {
       if (!autoLive_ && int32_t(now - autoStart_) >= int32_t(kAutoLoadMs)) stopAuto(AutoNotice::NoAnswer);
       else if (autoLive_ && int32_t(now - autoAt_) >= int32_t(kAutoResultMs)) stopAuto(AutoNotice::NoResult);
@@ -179,6 +179,8 @@ public:
   bool recording() const { return record_; }
   bool armed() const { return armed_; }
   Notice notice() const { return notice_; }
+  uint16_t halts() const { return halts_; }     // 按停車或其他網頁要求停止的次數
+  uint16_t losses() const { return losses_; }   // 開機後因為太久沒收到手機而停車的次數
   int autoState() const { return !auto_ ? 0 : autoLive_ ? 2 : 1; }   // 0 手動、1 等相機、2 自動駕駛中
   AutoNotice autoNotice() const { return autoNotice_; }
   uint8_t autoError() const { return autoError_; }
@@ -189,6 +191,7 @@ public:
 private:
   uint32_t owner_ = 0, lastAt_ = 0, sentAt_ = 0, tailUntil_ = 0, recordAt_ = 0;
   int throttle_ = 0, steering_ = 0, sentSteering_ = 0, left_ = kDefaultLeft, right_ = kDefaultRight;
+  uint16_t losses_ = 0, halts_ = 0;
   int applied_[2] = {0, 0};
   Wheels sent_{0, 0};
   bool armed_ = false, record_ = false, blocked_ = false;
