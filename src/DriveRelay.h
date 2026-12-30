@@ -48,6 +48,14 @@ inline void packDetail(int left, int right, int throttle, int steering, uint8_t 
   out[5] = crc8(out, kBytes - 1);
 }
 
+// 手機的當地時間（1970 年起的秒數），讓相機的檔案日期正確："@T" + 12 個十六進位字元 + LF。
+// 六個 bytes：秒數（高位在前）、0、CRC-8/ATM。
+inline void packClock(uint32_t seconds, uint8_t *out) {
+  for (int i = 0; i < 4; ++i) out[i] = uint8_t(seconds >> (24 - 8 * i));
+  out[4] = 0;
+  out[5] = crc8(out, kBytes - 1);
+}
+
 // 只留最新一筆。跨工作使用時由呼叫端加鎖。
 class Slot {
 public:
@@ -77,30 +85,52 @@ struct RecorderStatus {
   uint8_t error = 0;   // 0 無、1 沒有卡、2 卡滿或被拔出、3 寫入失敗、4 需重新啟動
   uint16_t run = 0, photos = 0;
 };
+// 自動駕駛的結果："@A" + 12 個十六進位字元 + LF。有新結果時立即送，平常每 250 ms 一次。
+// 六個 bytes：狀態（高 4 位）與錯誤（低 4 位）、方向（int8，±127，往左為正）、類別、信心分數、結果序號、CRC-8/ATM。
+struct AutoStatus {
+  uint8_t state = 0;       // 0 未啟動、1 讀取模型中、2 執行中、3 錯誤
+  uint8_t error = 0;       // 1 沒有卡、2 沒有模型、3 模型格式不對、4 無法啟動
+  int8_t steering = 0;
+  uint8_t label = 0;       // 0 左、1 右、2 微左、3 微右、4 直走（訓練資料夾名稱的字母順序）
+  uint8_t confidence = 0;  // 0..100
+  uint8_t sequence = 0;    // 有新結果才會改變
+};
 class RecorderParser {
 public:
   bool push(uint8_t c, RecorderStatus &out) {
-    if (c == '@') { used_ = 0; active_ = true; return false; }
-    if (!active_) return false;
-    if (c == '\n') { active_ = false; return used_ == kLine - 2 && decode(out); }
-    if (used_ >= kLine - 2) { active_ = false; return false; }
+    AutoStatus ignored;
+    return push(c, out, ignored) == 'R';
+  }
+  // 收到完整且正確的一行時，回傳它的種類（'R' 或 'A'），否則回傳 0。
+  char push(uint8_t c, RecorderStatus &out, AutoStatus &drive) {
+    if (c == '@') { used_ = 0; active_ = true; return 0; }
+    if (!active_) return 0;
+    if (c == '\n') { active_ = false; return used_ == kLine - 2 && decode(out, drive) ? text_[0] : 0; }
+    if (used_ >= kLine - 2) { active_ = false; return 0; }
     text_[used_++] = char(c);
-    return false;
+    return 0;
   }
 private:
   char text_[kLine - 2];
   uint8_t used_ = 0;
   bool active_ = false;
   static int nibble(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
-  bool decode(RecorderStatus &out) const {
-    if (text_[0] != 'R') return false;
+  bool decode(RecorderStatus &out, AutoStatus &drive) const {
+    if (text_[0] != 'R' && text_[0] != 'A') return false;
     uint8_t b[kBytes];
     for (int i = 0; i < kBytes; ++i) {
       const int hi = nibble(text_[1 + 2 * i]), lo = nibble(text_[2 + 2 * i]);
       if (hi < 0 || lo < 0) return false;
       b[i] = uint8_t(hi << 4 | lo);
     }
-    if (crc8(b, kBytes - 1) != b[kBytes - 1] || (b[0] >> 4) > 4 || (b[0] & 15) > 4) return false;
+    if (crc8(b, kBytes - 1) != b[kBytes - 1]) return false;
+    if (text_[0] == 'A') {
+      if ((b[0] >> 4) > 3 || b[2] > 4 || b[3] > 100) return false;
+      drive.state = b[0] >> 4; drive.error = b[0] & 15; drive.steering = int8_t(b[1]);
+      drive.label = b[2]; drive.confidence = b[3]; drive.sequence = b[4];
+      return true;
+    }
+    if ((b[0] >> 4) > 4 || (b[0] & 15) > 4) return false;
     out.card = b[0] >> 4; out.drive = b[0] & 15; out.error = b[1] >> 4;
     out.run = uint16_t((b[1] & 15) << 8 | b[2]); out.photos = uint16_t(b[3] << 8 | b[4]);
     return true;

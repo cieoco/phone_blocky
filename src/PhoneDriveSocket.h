@@ -11,7 +11,8 @@
 // 網頁放在韌體內，更新韌體即可使用，不必重燒 LittleFS。
 // 網路 callback 只更新命令；馬達與駕駛值由 jsonTask 呼叫 service() 輸出。
 // 輪子設定存在 NVS（namespace "phonedrive"、key "wheels"），所有手機共用。
-// 文字命令：D,油門,方向（約每 50 ms）、M,左輪馬達,右輪馬達（負號為反向，存檔）、R 開始錄影、S 停止錄影、E 停車。
+// 文字命令：D,油門,方向（約每 50 ms）、M,左輪馬達,右輪馬達（負號為反向，存檔）、R 開始錄影、S 停止錄影、E 停車、
+// A,油門 開始自動駕駛（A,0 停止）、T,秒數 手機的當地時間（1970 年起）。
 class PhoneDriveSocket {
   static constexpr int kPeers = 4;
   struct Peer { uint32_t id = 0, seenAt = 0, repliedAt = 0; };
@@ -85,14 +86,21 @@ class PhoneDriveSocket {
     const char *error = nullptr;
     driverelay::RecorderStatus camera;
     const bool online = amb82direct::recorder(camera);
+    driverelay::AutoStatus vision;
+    const bool canAuto = amb82direct::autodrive(vision);
+    unsigned long seconds;
     int throttle, steering, left, right, used = 0;
     if (sscanf(text, "M,%d,%d%n", &left, &right, &used) == 2 && !text[used]) {
       error = configure(client->id(), left, right);
+    } else if (used = 0, sscanf(text, "T,%lu%n", &seconds, &used) == 1 && !text[used]) {
+      if (seconds > 1700000000UL) amb82direct::setClock(seconds);
     } else {
       used = 0;
       std::lock_guard<std::mutex> lock(mutex_);
       if (sscanf(text, "D,%d,%d%n", &throttle, &steering, &used) == 2 && !text[used]) {
         error = drive_.drive(client->id(), throttle, steering, now);
+      } else if (used = 0, sscanf(text, "A,%d%n", &throttle, &used) == 1 && !text[used]) {
+        error = drive_.automatic(client->id(), throttle, online && canAuto, now);
       } else if (!strcmp(text, "R")) {
         error = drive_.record(client->id(), true, online, now);
       } else if (!strcmp(text, "S")) {
@@ -107,18 +115,21 @@ class PhoneDriveSocket {
     p->repliedAt = now;
     if (client->queueIsFull()) return;
     const uint32_t age = now - amb82direct::stats().lastFrameMs;
-    char json[320];
+    char json[480];
     std::lock_guard<std::mutex> lock(mutex_);
     const auto w = drive_.wheels();
     snprintf(json, sizeof json,
              "{\"error\":\"%s\",\"why\":\"%s\",\"mine\":%s,\"armed\":%s,\"notice\":%u,\"left\":%d,\"right\":%d,\"lm\":%d,\"rm\":%d,"
-             "\"rec\":%s,\"link\":%s,\"vision\":%s,\"camera\":%s,\"card\":%u,\"drive\":%u,\"fault\":%u,\"run\":%u,\"photos\":%u}",
+             "\"rec\":%s,\"link\":%s,\"vision\":%s,\"camera\":%s,\"card\":%u,\"drive\":%u,\"fault\":%u,\"run\":%u,\"photos\":%u,"
+             "\"can\":%s,\"auto\":%d,\"an\":%u,\"ae\":%u,\"label\":%u,\"conf\":%u}",
              error ? error : "", blockedBy_ ? blockedBy_ : "", drive_.owner() == client->id() ? "true" : "false",
              drive_.armed() ? "true" : "false", unsigned(drive_.notice()), w.left, w.right,
              drive_.leftMotor(), drive_.rightMotor(),
              drive_.recording() ? "true" : "false", amb82direct::ready() ? "true" : "false",
              amb82direct::stats().frames && age < amb82direct::kRecognitionQuietMs ? "true" : "false",
-             online ? "true" : "false", camera.card, camera.drive, camera.error, camera.run, camera.photos);
+             online ? "true" : "false", camera.card, camera.drive, camera.error, camera.run, camera.photos,
+             canAuto ? "true" : "false", drive_.autoState(), unsigned(drive_.autoNotice()), drive_.autoError(),
+             vision.label, vision.confidence);
     client->text(json);
   }
 
@@ -155,12 +166,15 @@ public:
     const char *blocked = proc.phoneDriveBlockedBy(serialMode);
     driverelay::RecorderStatus camera;
     const bool online = amb82direct::recorder(camera);
+    driverelay::AutoStatus vision;
+    const bool canAuto = amb82direct::autodrive(vision);
     phonedrive::Output out;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       const uint32_t now = millis();
       if (proc.takePhoneDriveHalt()) drive_.halt();
       if (online && camera.card == 4) drive_.cameraError(now);
+      if (canAuto) drive_.autoReport(vision, now);
       blockedBy_ = blocked;
       out = drive_.tick(now, blocked != nullptr);
       proc.setPhoneDriving(drive_.owner() != 0);

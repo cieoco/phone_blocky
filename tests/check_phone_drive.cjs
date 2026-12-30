@@ -9,12 +9,15 @@ const html = fs.readFileSync(path.join(__dirname, '../src/PhoneDrivePage.h'), 'u
   await p.addInitScript(() => {
     window.sent = []; window.mute = false; window.opened = 0;
     window.reply = {error: '', why: '', mine: true, armed: true, notice: 0, left: 0, right: 0, rec: false, link: true,
-      vision: false, camera: true, card: 1, drive: 3, fault: 0, run: 0, photos: 0, lm: -3, rm: -4};
+      vision: false, camera: true, card: 1, drive: 3, fault: 0, run: 0, photos: 0, lm: -3, rm: -4,
+      can: true, auto: 0, an: 0, ae: 0, label: 4, conf: 0};
     window.WebSocket = class { constructor(u) { this.url = u; this.readyState = 0; this.bufferedAmount = 0; ++opened;
       setTimeout(() => { this.readyState = 1; }, 5); }
       send(t) { if (mute) return; sent.push(t);
         reply.error = '';
         if (t[0] === 'M') { if (window.saveFails) reply.error = 'save'; else [reply.lm, reply.rm] = t.slice(2).split(',').map(Number); }
+        if (t[0] === 'A') reply.auto = +t.slice(2) ? 1 : 0;
+        if (t === 'E') reply.auto = 0;
         if (t === 'R') Object.assign(reply, {rec: true, card: 2, run: 3, photos: 27, drive: 4});
         if (t === 'S') Object.assign(reply, {rec: false, card: 1});
         setTimeout(() => this.onmessage && this.onmessage({data: JSON.stringify(reply)}), 1); }
@@ -55,6 +58,20 @@ const html = fs.readFileSync(path.join(__dirname, '../src/PhoneDrivePage.h'), 'u
   await p.reload(); await text('s', '可以開車'); assert.equal(await wheels(), '3,true,4,true');   // 不看手機裡的舊設定
   await p.click('#e'); assert((await p.evaluate(() => sent)).includes('E'));
   const set = o => p.evaluate(x => Object.assign(reply, x), o), disabled = () => p.locator('#b').isDisabled();
+  // 手機時間（當地時間）
+  const clock = await p.evaluate(() => [+sent.find(x => x[0] === 'T').slice(2), Date.now() / 1000 - new Date().getTimezoneOffset() * 60]);
+  assert(Math.abs(clock[0] - clock[1]) < 60, 'clock');
+  // 自動駕駛：等相機、行駛中、停車、錯誤原因
+  const autoOff = () => p.locator('#a').isDisabled();
+  await p.waitForTimeout(150); assert(!await autoOff());
+  await p.evaluate(() => { q.value = 25; q.oninput(); }); await p.click('#a'); await text('s', '相機準備中');
+  assert((await p.evaluate(() => sent)).includes('A,25')); assert(await autoOff() && await disabled());
+  await set({auto: 2, label: 2, conf: 83}); await text('s', '自動駕駛中'); await text('d', '微左，信心 83%');
+  assert.equal(await last(), 'D,0,0');                          // 行駛中一直送心跳
+  if (process.argv[4]) await p.screenshot({path: process.argv[4]});
+  await p.click('#e'); await text('s', '可以開車');
+  await set({an: 3, ae: 2}); await text('d', '沒有模型檔'); await set({an: 2, ae: 0}); await text('d', '沒有新的結果');
+  await set({an: 0, can: false}); await p.waitForTimeout(700); assert(await autoOff()); await set({can: true});
   await set({card: 3}); await text('d', '請勿拔卡'); assert(await disabled());
   await set({card: 4, fault: 1}); await text('d', '找不到 SD 卡'); assert(!await disabled());
   await set({card: 1, camera: false, vision: true}); await text('d', '辨識程式'); assert(await disabled());

@@ -96,6 +96,76 @@ int main() {
     r.c.disconnected(2); r.run(t += 1); assert(!r.motor[3] && !r.motor[4]);
   }
 
+  // 自動駕駛
+  for (uint32_t base : {1000u, 0xfffff000u}) {
+    Rig r; uint32_t t = base; driverelay::AutoStatus a;
+    auto step = [&](uint32_t ms, bool result) {   // 手機每 50 ms 送心跳，相機每 100 ms 一個結果
+      for (uint32_t end = t + ms; t != end;) {
+        t += 10;
+        if ((t - base) % 50 == 0) r.c.drive(1, 0, 0, t);
+        if (result && (t - base) % 100 == 0) ++a.sequence;
+        r.c.autoReport(a, t); r.run(t);
+      }
+    };
+    auto still = [&] { return !r.motor[3] && !r.motor[4]; };
+    auto start = [&] { r.c.drive(1, 0, 0, t); return r.c.automatic(1, 30, true, t); };
+    assert(r.c.automatic(1, 30, true, t));                   // 還沒接手
+    r.c.drive(1, 0, 0, t);
+    assert(r.c.automatic(2, 30, true, t) && r.c.automatic(1, 30, false, t));
+    r.c.drive(1, 40, 0, t); assert(r.c.automatic(1, 30, true, t));   // 油門沒放開
+    r.c.drive(1, 0, 0, t); r.c.record(1, true, true, t); assert(r.c.automatic(1, 30, true, t));   // 錄影中
+    r.c.record(1, false, true, t);
+
+    // 讀取模型時不動；第一個新結果後才走，用同一個 mix()。
+    assert(!start()); a.state = 1; a.sequence = 250; a.steering = 127;
+    step(2000, false); assert(still() && r.c.autoState() == 1 && r.flags == 4);
+    a.state = 2; step(200, true);                            // 序號會跨過 255
+    assert(r.c.autoState() == 2 && r.motor[3] == 0 && r.motor[4] == -30);   // 往左：左輪停、右輪前進（預設反向）
+    a.steering = -64; step(1000, true); assert(r.motor[3] == -30 && r.motor[4] == -15 && r.flags == 4);
+    assert(r.c.record(1, true, true, t));                    // 自動駕駛中不錄影
+
+    // 相機停住但一直重送舊結果：最後一個結果後 400 ms 停車，之後恢復也不會自己動。
+    while ((t - base) % 100) step(10, true);
+    step(390, false); assert(!still());
+    step(10, false); assert(still() && !r.c.autoState() && r.c.autoNotice() == AutoNotice::NoResult);
+    step(1000, true); assert(still() && r.flags == 1);   // 回到手動
+
+    // 手機斷線：500 ms 停車。
+    assert(!start()); step(300, true); assert(!still());
+    uint32_t last = t; r.c.drive(1, 0, 0, t);
+    for (int i = 1; i < 50; ++i) { if (i % 10 == 0) ++a.sequence; r.c.autoReport(a, last + i * 10); r.run(last + i * 10); }
+    assert(!still()); ++a.sequence; r.c.autoReport(a, last + 500); r.run(last + 500);
+    assert(still() && !r.c.owner() && !r.c.autoState()); t = last + 1000;
+    while ((t - base) % 50) t += 10;
+
+    // 停車、碰搖桿、停止、換輪子、程式接手、網頁關閉都會停。
+    for (int why = 0; why < 6; ++why) {
+      assert(!start()); step(300, true); assert(!still());
+      if (why == 0) r.c.halt();
+      if (why == 1) r.c.drive(1, 0, 20, t);
+      if (why == 2) r.c.automatic(2, 0, true, t);
+      if (why == 3) r.c.configure(1, -4, -3);
+      if (why == 5) r.c.disconnected(1);
+      r.c.autoReport(a, t + 10); r.run(t += 10, why == 4); r.run(t += 10); assert(still() && !r.c.autoState());
+      if (why == 1) assert(r.c.autoNotice() == AutoNotice::Touched);
+      if (why == 3) r.c.configure(1, -3, -4);
+      while ((t - base) % 50) t += 10;
+      step(500, true); assert(still());
+    }
+
+    // 相機回報錯誤：剛開始的 1 秒可能是舊的，之後停止並留下原因。
+    a.state = 3; a.error = 2; assert(!start()); step(900, false); assert(r.c.autoState() == 1);
+    step(200, false); assert(!r.c.autoState() && r.c.autoNotice() == AutoNotice::CameraError && r.c.autoError() == 2);
+    // 相機沒有回應：10 秒後放棄。
+    a.state = 0; assert(!start()); step(9900, false); assert(r.c.autoState() == 1);
+    step(200, false); assert(r.c.autoNotice() == AutoNotice::NoAnswer && still());
+    // 速度限制在 20..60；之後手動開車照常。
+    a.state = 2; r.c.drive(1, 0, 0, t); assert(!r.c.automatic(1, 100, true, t)); a.steering = 0; step(300, true);
+    assert(r.motor[3] == -60 && r.motor[4] == -60);
+    r.c.halt(); step(100, true); r.c.drive(1, 50, 0, t); r.run(t += 50);
+    assert(r.motor[3] == -50 && r.flags == 1 && r.c.autoNotice() == AutoNotice::None);
+  }
+
   // 相機回報
   driverelay::RecorderParser p; driverelay::RecorderStatus s;
   uint8_t b[6] = {0x24, 0x01, 0x23, 0x04, 0xD2, 0}; b[5] = driverelay::crc8(b, 5);
@@ -104,5 +174,12 @@ int main() {
   assert(push() && s.card == 2 && s.drive == 4 && !s.error && s.run == 0x123 && s.photos == 1234);
   line[6] ^= 1; assert(!push());
   snprintf(line, sizeof line, "@D%02X%02X%02X%02X%02X%02X\n", b[0], b[1], b[2], b[3], b[4], b[5]); assert(!push());
+  driverelay::AutoStatus a; char kind = 0;
+  auto feed = [&]{ kind = 0; for (const char *c = line; *c; ++c) if (char k = p.push(uint8_t(*c), s, a)) kind = k; return kind; };
+  snprintf(line, sizeof line, "@A20B4035807%02X\n", [] { uint8_t v[5] = {0x20, 0xB4, 3, 0x58, 7}; return driverelay::crc8(v, 5); }());
+  assert(feed() == 'A' && a.state == 2 && !a.error && a.steering == -76 && a.label == 3 && a.confidence == 88 && a.sequence == 7);
+  assert(!push()); line[3] ^= 1; assert(!feed());
+  uint8_t clock[6]; driverelay::packClock(0x6B341256u, clock);
+  assert(clock[0] == 0x6B && clock[3] == 0x56 && driverelay::crc8(clock, 5) == clock[5]);
   puts("PASS phone drive");
 }

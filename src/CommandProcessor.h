@@ -1202,7 +1202,9 @@ private:
     if (!phoneDriving.load()) amb82direct::probe();
     driverelay::RecorderStatus camera;
     const bool online = amb82direct::recorder(camera);
-    DynamicJsonDocument resp(256);
+    driverelay::AutoStatus autodrive;
+    const bool canDrive = amb82direct::autodrive(autodrive);
+    DynamicJsonDocument resp(384);
     resp["type"] = "amb82_link";
     resp["active"] = amb82direct::enabled();
     resp["stored"] = amb82direct::stored();
@@ -1211,6 +1213,9 @@ private:
     resp["card"] = camera.card;
     resp["drive"] = camera.drive;
     resp["fault"] = camera.error;
+    resp["autodrive"] = canDrive;            // 相機程式有自動駕駛功能
+    resp["auto_state"] = autodrive.state;
+    resp["auto_error"] = autodrive.error;
     sendJsonResponseCallback(resp, replyChannel);
   }
 

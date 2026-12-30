@@ -127,6 +127,51 @@ inline bool recorder(driverelay::RecorderStatus &out) {
   return at && int32_t(millis() - at) < int32_t(kRecorderFreshMs);
 }
 
+// 自動駕駛的結果。舊版錄影程式不送，autodrive() 會回傳 false。
+struct AutoSlot { driverelay::AutoStatus status; uint32_t at = 0; };
+inline AutoSlot &autoSlot() { static AutoSlot slot; return slot; }
+inline void storeAuto(const driverelay::AutoStatus &status) {
+  const uint32_t now = millis();
+  portENTER_CRITICAL(&driveMux());
+  autoSlot().status = status;
+  autoSlot().at = now ? now : 1;
+  portEXIT_CRITICAL(&driveMux());
+}
+inline bool autodrive(driverelay::AutoStatus &out) {
+  portENTER_CRITICAL(&driveMux());
+  const AutoSlot slot = autoSlot();
+  portEXIT_CRITICAL(&driveMux());
+  out = slot.status;
+  return slot.at && int32_t(millis() - slot.at) < int32_t(kRecorderFreshMs);
+}
+
+// 手機的當地時間。每秒轉送一次，相機重新開機後也能很快取得。只送給錄影程式。
+struct Clock { uint32_t seconds = 0, at = 0; };
+inline Clock &clockSlot() { static Clock c; return c; }
+inline void setClock(uint32_t seconds) {
+  const uint32_t now = millis();
+  portENTER_CRITICAL(&driveMux());
+  clockSlot().seconds = seconds;
+  clockSlot().at = now;
+  portEXIT_CRITICAL(&driveMux());
+}
+inline void sendClock() {
+  static uint32_t sentAt = 0;
+  driverelay::RecorderStatus ignored;
+  const uint32_t now = millis();
+  if (now - sentAt < 1000 || !recorder(ignored)) return;
+  sentAt = now;
+  portENTER_CRITICAL(&driveMux());
+  const Clock clock = clockSlot();
+  portEXIT_CRITICAL(&driveMux());
+  if (!clock.seconds) return;
+  uint8_t bytes[driverelay::kBytes];
+  char line[driverelay::kLine];
+  driverelay::packClock(clock.seconds + (now - clock.at) / 1000, bytes);
+  driverelay::format(bytes, line, 'T');
+  Serial2.write(reinterpret_cast<const uint8_t *>(line), sizeof line);
+}
+
 // USB 燒錄測試工具用：送一筆「未駕駛、未錄影」的駕駛值。錄影程式收到後，回報的駕駛狀態會由
 // 0（無訊號）變成 1（未駕駛），藉此同時確認兩個方向的接線。不會讓馬達轉動，也不會開始錄影。
 inline void probe() {
@@ -140,15 +185,19 @@ inline void rxTask(void *) {
   vision::Decoder decoder;
   driverelay::RecorderParser recorderParser;
   driverelay::RecorderStatus recorderStatus;
+  driverelay::AutoStatus autoStatus;
   vision::Sample sample;
   int previousMode = -1;
   for (;;) {
     sendDrive();
+    sendClock();
     int budget = 256;   // 每輪最多處理 256 bytes，再讓出 CPU
     while (budget-- > 0 && Serial2.available() > 0) {
       const int byte = Serial2.read();
       if (byte < 0) break;
-      if (recorderParser.push(uint8_t(byte), recorderStatus)) storeRecorder(recorderStatus);
+      const char kind = recorderParser.push(uint8_t(byte), recorderStatus, autoStatus);
+      if (kind == 'R') storeRecorder(recorderStatus);
+      else if (kind == 'A') storeAuto(autoStatus);
       if (!decoder.push(uint8_t(byte), sample)) continue;
       uint8_t frame[30];
       const int length = amb82link::toObservationFrame(sample, frame);
