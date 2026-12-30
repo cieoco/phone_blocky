@@ -10,7 +10,6 @@
 
 - 🧩 **Blockly 積木程式** — 拖拉積木即時翻譯為指令並透過 WebSocket 送出（免編譯直譯）
 - 🕹️ **觸控搖桿** — 手機即時控制馬達/舵機
-- 🤖 **AI 自然語言** — 經 ai-relay 服務將中文描述轉為程式（選用）
 - 🔧 **硬體測試頁** — 馬達、編碼器、舵機、感測器一鍵驗證
 - 💾 程式存檔於 ESP32 NVS（LittleFS 只存網頁），支援開機自動執行
 
@@ -24,7 +23,6 @@
 | `blockly.html` | Blockly 積木程式編輯與執行 |
 | `joy.html` | 即時觸控搖桿控制 |
 | `hardware_test.html` | 馬達 / 編碼器 / 舵機 / 感測器功能檢測 |
-| `ai.html` | AI 自然語言輸入（需 ai-relay 服務）|
 | `set.html` | WiFi / AP 名稱 / 管理密碼設定 |
 | `wiring.html` | 接線圖與腳位對照 |
 | `plotter.html` | 即時資料繪圖輸出 |
@@ -84,10 +82,6 @@ pio device monitor           # 序列監視器（115200 baud）
 AP 密碼與管理密碼亦定義於 `config.h`，正式部署請自行更換。
 
 以上設定適用於一般教學板／學生車；裁判的路由器帳密使用本機且不進版控的 `include/referee_wifi.local.h`，格式見 `include/referee_wifi.example.h`，不透過學生的 `set.html` 設定。
-
-### AI 中繼服務（選用）
-
-`ai.html` 需搭配 `ai-relay/` 的 Python 服務（Azure OpenAI）。設定方式見 [ai-relay/README.md](ai-relay/README.md)。
 
 ## 桌面調校工具（motor_tuner，選用）
 

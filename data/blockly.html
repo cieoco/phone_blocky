@@ -13,7 +13,7 @@
   <script src="appBlock.js?v=panel67-ps4-phase-1"></script>
   <script src="appIr.js?v=panel67-ps4-phase-1"></script>
   <script src="appJson.js?v=directory-1"></script>
-  <script src="app.js?v=panel67-uart2"></script>
+  <script src="app.js?v=panel67-uart3"></script>
   <style>
     /* ========================================================================
        版面：固定高度的 app shell，整頁不捲動。
@@ -414,11 +414,11 @@
       <span class="file-group-label">ESP32（板子上只存一支，開機自動執行跑這支）</span>
       <button class="btn" id="saveBtn">💾 存到 ESP32</button>
       <button class="btn" id="openFileBtn">📂 從 ESP32 開啟</button>
-      <!-- 開機自動執行：原本只在 ai.html。學生在這一頁寫完程式存檔後，若沒有
-           跑去另一頁打開這個開關，斷電之後程式就不會自己跑 —— 主端遙控介面的
+      <!-- 開機自動執行：學生在這一頁寫完程式存檔後，若沒有
+           打開這個開關，斷電之後程式就不會自己跑 —— 主端遙控介面的
            按鈕會全部失效，而且很難自己想通原因。放在「存到 ESP32」旁邊才是它
            該在的位置（autorun 跑的就是板子上這一支）。
-           兩頁共用同一個 /api/program/autorun 端點，狀態一致。 -->
+           使用 /api/program/autorun 端點。 -->
       <label id="autorunLabel"
              style="display:flex;align-items:center;gap:8px;cursor:pointer;
                     margin-top:10px;font-weight:600;flex-basis:100%;">

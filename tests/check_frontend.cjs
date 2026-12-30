@@ -5,17 +5,7 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 const read = p => fs.readFileSync(path.join(root, p), 'utf8');
-const html = read('data/ai.html');
 const context = vm.createContext({console, TextEncoder, window: {addEventListener() {}}});
-const constants = html.slice(html.indexOf('    const ALLOWED_CMDS'), html.indexOf('    const MAX_COMMANDS'));
-const validator = html.slice(html.indexOf('    function validateProg('), html.indexOf('    //', html.indexOf('    function countList(')));
-vm.runInContext(constants + '\nconst MAX_COMMANDS = 64;\n' + validator, context);
-if (process.argv.includes('--validate')) {
-    const cases = JSON.parse(fs.readFileSync(0, 'utf8'));
-    context.cases = cases;
-    process.stdout.write(JSON.stringify(vm.runInContext('cases.map(x => validateProg(x).length === 0)', context)));
-    process.exit(0);
-}
 // Syntax-check every application JS and every inline script, without executing page startup.
 for (const file of fs.readdirSync(path.join(root, 'data'))) {
     if (file.endsWith('.js') && !file.includes('compressed')) new vm.Script(read('data/' + file), {filename: file});

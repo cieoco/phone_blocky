@@ -641,7 +641,7 @@ public:
     // 欄位，回 {"error":"missing 'json' object"} —— 錯誤訊息完全指向存檔功能，
     // 跟 autorun 一點關係都沒有，非常難查。GET 同樣被吃掉。
     //
-    // ai.html 的開關看起來能用，是因為它的狀態讀自 GET /api/program 回應裡的
+    // 當時 AI 頁面（已移除）的開關看起來能用，是因為它的狀態讀自 GET /api/program 回應裡的
     // autorun 欄位，繞過了這條壞掉的路由，所以這個 bug 一直沒被發現。
     server.on("/api/program/autorun", HTTP_GET,
               [this](AsyncWebServerRequest *r) {
