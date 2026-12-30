@@ -18,7 +18,7 @@ const html = fs.readFileSync(path.join(root, 'data/hardware_test.html'), 'utf8')
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
 const TEST_IDS = ['m1', 'm2', 'm3', 'm4', 'servo', 'button', 'ultrasonic', 'digital', 'analog',
-                  'output', 'encmanual', 'i2c'];
+                  'output', 'encmanual', 'i2c', 'amb82'];
 
 // ---------------------------------------------------------------------------
 // Fake DOM: elements are created on demand and remembered, so any id the page asks
@@ -371,6 +371,90 @@ function load({connected = true} = {}) {
     recv({type: 'encoderValue', motor: 'M4', ticks: 900, deg: 450});
     clock.advance(6000);
     assert.match(dom.get('m4-enc-dir').textContent, /兩段同方向/, '同方向應該被抓出來');
+}
+
+// ---------------------------------------------------------------------------
+// 10b. AMB82：用假的相機回答，走完接線 → 三種模式 → 換回原本模式
+// ---------------------------------------------------------------------------
+{
+    const base = {type: 'amb82Status', active: true, stored: true, ready: true, relay: false, recorder: false, autodrive: false, found: false};
+    const value = {color: {bearing10: -123, mm: 456}, apriltag: {id: 7}, objects: {count: 1, class: 41, score: 88}};
+    // cam: {mode, found:{模式:true}, stuck, status:{覆寫}, refuse}
+    const play = (cam, ms, setup) => {
+        const t = load();
+        if (setup) setup(t);
+        t.cam = cam;
+        t.sets = [];
+        t.go = time => {
+            for (let i = 0; i < time; i += 100) {
+                t.clock.advance(100);
+                for (const c of t.sent.splice(0)) {
+                    assert.ok(c.type !== 'motorControl' || c.speed === 0, '檢測相機時不可以轉馬達');
+                    if (c.test === 'amb82Mode') {
+                        t.sets.push(c.set);
+                        if (cam.refuse) t.recv({ok: false, err: cam.refuse}); else if (!cam.stuck) cam.mode = c.set;
+                    }
+                    if (c.test === 'amb82Status' && !cam.silent) t.recv({...base, mode: cam.mode,
+                        found: !!(cam.found || {})[cam.mode], ...(value[cam.mode] || {}), ...cam.status});
+                }
+            }
+        };
+        t.text = id => t.dom.get(id).textContent;
+        t.run('startAmb82Test()');
+        t.go(ms);
+        return t;
+    };
+    const all = {color: true, apriltag: true, objects: true};
+    let t = play({mode: 'apriltag', found: all}, 8000);
+    assert.match(t.text('amb82-link'), /正常/);
+    assert.match(t.text('amb82-color'), /-12\.3°，約 46 公分/);
+    assert.match(t.text('amb82-apriltag'), /ID 7/);
+    assert.match(t.text('amb82-objects'), /杯子，信心 88%/);
+    assert.equal(t.run('testResults.amb82'), true);
+    assert.equal(t.sets[t.sets.length - 1], 'apriltag', '測完要換回原本的模式');
+    assert.equal(t.cam.mode, 'apriltag');
+    assert.match(t.dom.get('results-container').innerHTML, /標籤 ID 7/);
+
+    // 沒放標籤 → 等 30 秒後失敗並說明；按跳過則不算失敗
+    t = play({mode: 'color', found: {color: true}}, 5000);
+    assert.equal(t.dom.get('amb82-confirmation').style.display, 'block');
+    assert.match(t.text('amb82-prompt'), /AprilTag/);
+    t.go(31000); assert.match(t.text('amb82Status'), /AprilTag：失敗.*tag36h11/);
+    t.run('skipAmb82Step()'); t.go(4000);
+    assert.match(t.text('amb82-objects'), /跳過/); assert.equal(t.run('testResults.amb82'), false);
+    t = play({mode: 'color'}, 3000);
+    for (let i = 0; i < 3; i++) { t.run('skipAmb82Step()'); t.go(3000); }
+    assert.equal(t.run('testResults.amb82'), true);
+
+    // 沒接相機、錄影程式、程式執行中：說明原因，不算失敗
+    for (const [cam, words] of [
+        [{mode: 'waiting', status: {active: false, stored: false, ready: false}}, /沒有開啟 AMB82 直連/],
+        [{mode: 'waiting', status: {active: false, ready: false}}, /重新上電/],
+        [{mode: 'waiting', status: {recorder: true, autodrive: true}}, /錄影／自動駕駛程式，請換燒辨識程式/],
+        [{mode: 'apriltag', refuse: 'program_running'}, /先停止程式/],
+        [{mode: 'apriltag', refuse: 'phone_driving'}, /關閉開車頁/]]) {
+        t = play(cam, 4000);
+        assert.match(t.text('amb82Status'), words);
+        assert.equal(t.run("'amb82' in testResults"), false);
+        assert.match(t.text('status-amb82'), /未檢測/);
+        assert.equal(t.run('amb82Run'), null);
+    }
+    // 真的壞掉：沒資料、傳得回來但換不了模式、舊韌體沒回應
+    t = play({mode: 'waiting', stuck: true}, 17000);
+    assert.match(t.text('amb82Status'), /D21 到控制板 GPIO32/); assert.equal(t.run('testResults.amb82'), false);
+    t = play({mode: 'color', stuck: true, found: all}, 45000);
+    assert.match(t.text('amb82Status'), /GPIO26 到相機 D22/); assert.equal(t.run('testResults.amb82'), false);
+    t = play({silent: true}, 5000); assert.match(t.text('amb82Status'), /請更新控制板/);
+    // 相機原本在不送資料的模式：主動換模式後可以繼續
+    t = play({mode: 'waiting', found: all}, 12000); assert.equal(t.run('testResults.amb82'), true);
+    assert.match(t.text('amb82Status'), /讀不到相機原本的模式/);
+    // 中途中止要換回原本的模式
+    t = play({mode: 'objects'}, 2000); t.sent.length = 0; t.run('abortRun("測試")');
+    assert.ok(t.sent.some(c => c.test === 'amb82Mode' && c.set === 'objects'));
+    t.go(20000); assert.equal(t.run('amb82Run'), null);
+    // 物件名稱要和積木相同
+    const blocks = fs.readFileSync(path.join(root, 'data/appBlock.js'), 'utf8').match(/const amb82ObjectLabels = (\[[\s\S]*?\]\.join\(' '\)\.split\(' '\));/)[1];
+    assert.deepEqual(t.value('AMB82_LABELS'), JSON.parse(JSON.stringify(vm.runInNewContext(blocks))));
 }
 
 // ---------------------------------------------------------------------------

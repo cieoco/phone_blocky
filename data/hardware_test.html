@@ -795,6 +795,17 @@
             </div>
             <div class="item-status" id="status-i2c">等待中</div>
           </label>
+
+          <label class="test-item-card" id="card-amb82">
+            <div class="item-checkbox">
+              <input type="checkbox" id="check-amb82">
+            </div>
+            <div class="item-info">
+              <div class="item-title">📷 AMB82 相機</div>
+              <div class="item-description">接線、色標、AprilTag、物件辨識；不會動馬達</div>
+            </div>
+            <div class="item-status" id="status-amb82">等待中</div>
+          </label>
         </div>
       </div>
       
@@ -1206,6 +1217,32 @@
       </div>
     </div>
 
+    <!-- AMB82 相機測試區域 -->
+    <div class="test-section test-item" id="amb82-test-section">
+      <h3>📷 AMB82 相機</h3>
+      <div class="instruction-box" id="amb82-instruction">
+        <strong>依序檢查接線、色標、AprilTag、物件辨識，馬達不會動。</strong><br>
+        請準備：相機學過顏色的色標、一張 AprilTag（tag36h11），以及杯子、水瓶或手機等物品。
+        沒有的項目可以跳過。測完會換回相機原本的模式。
+      </div>
+      <div class="test-controls" id="amb82-controls">
+        <button class="btn btn-success" onclick="startAmb82Test()">開始檢測相機</button>
+      </div>
+      <div class="amb82-rows">
+        <div class="result-item" id="amb82-row-link"><span>🔌 接線</span><span id="amb82-link">---</span></div>
+        <div class="result-item" id="amb82-row-color"><span>🔴 色標</span><span id="amb82-color">---</span></div>
+        <div class="result-item" id="amb82-row-apriltag"><span>🏷️ AprilTag</span><span id="amb82-apriltag">---</span></div>
+        <div class="result-item" id="amb82-row-objects"><span>🥤 物件辨識</span><span id="amb82-objects">---</span></div>
+      </div>
+      <div class="confirmation-box" id="amb82-confirmation" style="display: none;">
+        <p><strong id="amb82-prompt"></strong></p>
+        <div class="confirmation-buttons">
+          <button class="btn btn-secondary" style="flex: none;" onclick="skipAmb82Step()">⏭️ 跳過這一項</button>
+        </div>
+      </div>
+      <div class="status-box" id="amb82Status">等待開始測試...</div>
+    </div>
+
     <!-- 測試結果區域 -->
     <div class="results-section" id="results-section" style="display: none;">
       <h3>📊 測試結果</h3>
@@ -1408,10 +1445,13 @@
       else if (data.type === 'i2cStatus') {
         handleI2cStatus(data);
       }
+      else if (data.type === 'amb82Status') {
+        handleAmb82Status(data);
+      }
       else if (data.type === 'error' || data.ok === false) {
         // 韌體明確拒絕（例如輸出腳位不在白名單）時要讓人看得到，不要只留在 console
         const code = data.err || data.error || data.message || '未知';
-        const reason = code === 'amb82_uart_conflict' ? 'AMB82 直連正在使用 GPIO32／26。請到設定頁關閉直連並重新上電，再測試這兩腳。' : code;
+        const reason = code === 'amb82_uart_conflict' ? 'AMB82 直連正在使用 GPIO32／26。請到設定頁關閉直連並重新上電，再測試這兩腳。' : amb82Refused(code) || code;
         appendLog('outputStatus', `❌ 韌體回報錯誤：${reason}`);
         logRun(`❌ 韌體回報錯誤：${reason}`);
       }
@@ -1496,6 +1536,7 @@
       servoTestTimeouts.forEach(t => clearTimeout(t));
       servoTestTimeouts = [];
       if (pendingAutoStop) { clearTimeout(pendingAutoStop); pendingAutoStop = null; }
+      amb82Cancel();
       runToken++;                     // 讓還在跑的馬達序列下一步自己停掉
     }
 
@@ -2433,6 +2474,210 @@
       advanceOrFinish();
     }
 
+    // ======================================================================
+    // AMB82 相機：接線 → 色標 → AprilTag → 物件辨識，由板子的讀值自動判定。
+    // 每 300 ms 問一次 amb82Status；換模式用 amb82Mode，和積木走同一條路徑。
+    // ======================================================================
+    const AMB82_TICK = 300, AMB82_RESEND = 2000, AMB82_SWITCH = 15000, AMB82_FIND = 30000;
+    const AMB82_STEPS = [
+      { mode: 'color', name: '色標', prompt: '🔴 請把色標放到相機前面',
+        hint: '沒看到色標。請先讓相機學會這個顏色，再把色標放到畫面中間、光線充足的地方。' },
+      { mode: 'apriltag', name: 'AprilTag', prompt: '🏷️ 請把 AprilTag 放到相機前面，整張都要入鏡',
+        hint: '沒看到標籤。請確認是 tag36h11，四周白邊沒有被遮住，並且沒有反光。' },
+      { mode: 'objects', name: '物件辨識', prompt: '🥤 請把杯子、水瓶或手機放到相機前面',
+        hint: '沒看到物件。請換一個物品，放到畫面中間，距離約 30 公分以上。' }
+    ];
+    // 順序是 COCO 類別編號，要和 appBlock.js 的 amb82ObjectLabels 相同（測試會比對）
+    const AMB82_LABELS = '人 自行車 汽車 機車 飛機 巴士 火車 卡車 船 紅綠燈 消防栓 停車標誌 停車計時器 長椅 鳥 貓 狗 馬 羊 牛 大象 熊 斑馬 長頸鹿 背包 雨傘 手提包 領帶 行李箱 飛盤 滑雪板 滑雪單板 運動球 風箏 棒球棒 棒球手套 滑板 衝浪板 網球拍 水瓶 酒杯 杯子 叉子 刀 湯匙 碗 香蕉 蘋果 三明治 橘子 花椰菜 胡蘿蔔 熱狗 披薩 甜甜圈 蛋糕 椅子 沙發 盆栽 床 餐桌 馬桶 電視 筆電 滑鼠 遙控器 鍵盤 手機 微波爐 烤箱 烤麵包機 水槽 冰箱 書 時鐘 花瓶 剪刀 玩具熊 吹風機 牙刷'.split(' ');
+    let amb82Run = null, amb82Notes = [];
+
+    function amb82Row(key, state, text) {
+      const row = document.getElementById(`amb82-row-${key}`);
+      row.classList.remove('success', 'failed');
+      if (state === true) row.classList.add('success');
+      if (state === false) row.classList.add('failed');
+      document.getElementById(`amb82-${key}`).textContent = text;
+    }
+    function amb82Set(mode) { sendCommand({ type: 'hardwareTest', test: 'amb82Mode', set: mode }); }
+    function amb82Live(s) { return !!s && ['color', 'apriltag', 'objects'].includes(s.mode); }
+    function amb82Value(s) {
+      if (s.mode === 'color') return `角度 ${(s.bearing10 / 10).toFixed(1)}°，約 ${(s.mm / 10).toFixed(0)} 公分`;
+      if (s.mode === 'apriltag') return `標籤 ID ${s.id}`;
+      return `${AMB82_LABELS[s.class] || '類別 ' + s.class}，信心 ${s.score}%`;
+    }
+
+    function startAmb82Test() {
+      if (!ensureConnected()) return;
+      if (amb82Run) return;
+      amb82Notes = [];
+      updateTestItemStatus('amb82', 'testing');
+      updateRunProgress('正在檢測 AMB82 相機...');
+      highlightCurrentTest('amb82-test-section');
+      document.getElementById('amb82-controls').style.display = 'none';
+      ['link', 'color', 'apriltag', 'objects'].forEach(key => amb82Row(key, null, '---'));
+      amb82Row('link', null, '檢查中…');
+      amb82Run = { phase: 'link', step: -1, ms: 0, sendAt: 0, last: null, answered: false, original: null, switched: false,
+                   seen: 0, lost: 0, failed: false, blocked: '' };
+      const token = runToken, run = amb82Run;
+      (function tick() {
+        if (token !== runToken || run !== amb82Run) return;
+        amb82Tick(run);
+        if (run !== amb82Run) return;
+        run.ms += AMB82_TICK;
+        sendCommand({ type: 'hardwareTest', test: 'amb82Status' });
+        setTimeout(tick, AMB82_TICK);
+      })();
+    }
+
+    function handleAmb82Status(data) {
+      if (!amb82Run) return;
+      amb82Run.last = data;
+      amb82Run.answered = true;
+    }
+
+    // 換模式的命令立即送，之後每 2 秒重送一次
+    function amb82Send(run, mode) {
+      if (run.ms < run.sendAt) return;
+      run.sendAt = run.ms + AMB82_RESEND;
+      amb82Set(mode);
+    }
+    function amb82Phase(run, phase) { run.phase = phase; run.ms = run.sendAt = 0; run.seen = run.lost = 0; }
+
+    function amb82Tick(run) {
+      const s = run.last;
+      if (run.blocked) return amb82Finish(run, null, run.blocked);
+      if (run.phase === 'link') return amb82Link(run, s);
+
+      if (run.phase === 'restore') {
+        if (s.mode === run.original || run.ms >= 10000) {
+          if (s.mode !== run.original) amb82Note('相機沒有換回原本的模式，請重新開啟相機電源。');
+          return amb82Finish(run, !run.failed, '');
+        }
+        amb82Send(run, run.original);
+        return;
+      }
+
+      const step = AMB82_STEPS[run.step];
+      if (run.phase === 'switch') {
+        if (s.mode === step.mode) {
+          amb82Phase(run, 'find');
+          amb82Row(step.mode, null, '等待目標…');
+          document.getElementById('amb82-prompt').textContent = step.prompt;
+          document.getElementById('amb82-confirmation').style.display = 'block';
+          updateRunProgress(step.prompt);
+          return;
+        }
+        if (run.ms >= AMB82_SWITCH) {
+          return amb82StepDone(run, false, amb82Live(s) ?
+            '相機沒有換到這個模式。請檢查控制板 GPIO26 到相機 D22 的線，並確認相機是支援切換的辨識程式。' :
+            '相機停止送資料。請檢查相機電源和接線。');
+        }
+        run.switched = true;
+        amb82Send(run, step.mode);
+        return;
+      }
+
+      // find：連續兩次看到才算，避免閃一下就通過
+      if (s.mode !== step.mode) {
+        run.lost += AMB82_TICK;
+        run.seen = 0;
+        if (run.lost >= 5000) amb82StepDone(run, false, '相機資料中斷。請檢查相機電源和接線。');
+        return;
+      }
+      run.lost = 0;
+      run.seen = s.found ? run.seen + 1 : 0;
+      if (run.seen >= 2) return amb82StepDone(run, true, amb82Value(s));
+      if (run.ms >= AMB82_FIND) amb82StepDone(run, false, step.hint);
+    }
+
+    function amb82Link(run, s) {
+      if (!run.answered) {
+        if (run.ms >= 3000) amb82LinkFailed(run, '控制板沒有回應這項檢測，請更新控制板的程式和網頁檔。');
+        return;
+      }
+      if (s.recorder || s.autodrive) {
+        amb82Row('link', true, '✅ 有收到相機');
+        return amb82Finish(run, null, '相機目前是錄影／自動駕駛程式，請換燒辨識程式再檢測。');
+      }
+      if (!s.active && !s.relay) {
+        return amb82Finish(run, null, s.stored ? 'AMB82 直連已設定，請把控制板重新上電。' :
+          '這塊板子沒有開啟 AMB82 直連。有接相機時，請到「連線與板子設定」開啟，再重新上電。');
+      }
+      if (s.active && !s.ready) return amb82LinkFailed(run, '控制板的相機接口沒有啟動，請重新上電。');
+      if (amb82Live(s)) {
+        if (!run.switched) run.original = s.mode;
+        amb82Row('link', true, '✅ 正常');
+        appendLog('amb82Status', `✅ 有收到相機資料，目前是${AMB82_STEPS.find(x => x.mode === s.mode).name}模式`);
+        return amb82Next(run);
+      }
+      if (run.ms >= 15000) {
+        return amb82LinkFailed(run, s.relay ? '沒有收到主控轉送的相機資料。請在主控確認相機讀值，並勾選這塊板子接收 AMB82 結果。' :
+          s.mode === 'stale' ? '相機資料中斷了。請檢查相機電源和接線。' :
+          '沒有收到相機資料。請檢查相機電源、相機 D21 到控制板 GPIO32 的線，以及兩塊板子的 GND。');
+      }
+      // 相機在語音等模式時不送資料，主動換一次模式再判斷
+      if (run.ms >= 5000) { run.switched = true; amb82Send(run, 'color'); }
+    }
+
+    function amb82Note(text) {
+      amb82Notes.push(text);
+      appendLog('amb82Status', text);
+      logRun(`📷 ${text}`);
+    }
+    function amb82LinkFailed(run, text) {
+      amb82Row('link', false, '❌ 失敗');
+      amb82Finish(run, false, text);
+    }
+    function amb82StepDone(run, ok, text) {
+      const step = AMB82_STEPS[run.step];
+      document.getElementById('amb82-confirmation').style.display = 'none';
+      if (ok === false) run.failed = true;
+      amb82Row(step.mode, ok, ok ? `✅ ${text}` : ok === false ? '❌ 失敗' : '⏭️ 跳過');
+      amb82Note(`${step.name}：${ok ? '通過，' : ok === false ? '失敗，' : ''}${text}`);
+      amb82Next(run);
+    }
+    function skipAmb82Step() {
+      if (amb82Run && amb82Run.phase === 'find') amb82StepDone(amb82Run, null, '跳過');
+    }
+    function amb82Next(run) {
+      if (++run.step < AMB82_STEPS.length) {
+        amb82Row(AMB82_STEPS[run.step].mode, null, '切換中…');
+        updateRunProgress(`正在換到${AMB82_STEPS[run.step].name}模式...`);
+        return amb82Phase(run, 'switch');
+      }
+      if (!run.original) {
+        amb82Note('讀不到相機原本的模式，重新開啟相機電源就會回到開機模式。');
+        return amb82Finish(run, !run.failed, '');
+      }
+      updateRunProgress('正在換回相機原本的模式...');
+      amb82Phase(run, 'restore');
+    }
+    // ok 為 null 代表沒有條件檢測（沒接相機、相機是別的程式），不算失敗
+    function amb82Finish(run, ok, text) {
+      if (text) amb82Note(text);
+      if (ok === null) {
+        if (document.getElementById('amb82-link').textContent === '檢查中…') amb82Row('link', null, '未檢測');
+        delete testResults['amb82'];
+      } else testResults['amb82'] = ok;
+      updateTestItemStatus('amb82', ok === null ? 'na' : ok ? 'success' : 'failed');
+      if (run.blocked) amb82Cancel(); else amb82Run = null;
+      document.getElementById('amb82-confirmation').style.display = 'none';
+      advanceOrFinish();
+    }
+    // 中止、重置或離開頁面：把相機換回原本的模式
+    function amb82Cancel() {
+      const run = amb82Run;
+      amb82Run = null;
+      if (run && run.switched && run.original) amb82Set(run.original);
+    }
+    function amb82Refused(code) {
+      const reason = { program_running: '積木程式正在執行，請先停止程式再檢測相機。',
+                       phone_driving: '手機正在開車，請先關閉開車頁。',
+                       host_owns_accessories: '這塊板子目前由主控控制，請先交回控制權。' }[code];
+      if (reason && amb82Run) amb82Run.blocked = reason;
+      return reason;
+    }
+
     // 所有確認函式共用的收尾：自動模式往下一項，手動模式出報告。
     // （原本這九行在每個 confirmXxx 裡各抄一份。）
     function advanceOrFinish() {
@@ -2505,6 +2750,8 @@
         }
       });
       
+      amb82Notes.forEach(text => { reportHTML += `<div class="result-item"><span>📷 ${text}</span></div>`; });
+
       // 整體評估
       const passCount = Object.values(testResults).filter(result => result === true).length;
       const failCount = Object.values(testResults).filter(result => result === false).length;
@@ -2576,6 +2823,8 @@
       const failCount = Object.values(testResults).filter(result => result === false).length;
       const totalTests = passCount + failCount;
       
+      if (amb82Notes.length) report += '\nAMB82 相機:\n' + amb82Notes.map(text => `- ${text}\n`).join('');
+
       report += '\n測試統計:\n';
       report += `執行的測試項目: ${totalTests}\n`;
       report += `通過項目: ${passCount}\n`;
@@ -2633,6 +2882,10 @@
           statusElement.classList.add('failed');
           statusElement.textContent = '❌ 失敗';
           break;
+        case 'na':
+          statusElement.classList.add('waiting');
+          statusElement.textContent = '⏸️ 未檢測';
+          break;
         case 'waiting':
         default:
           statusElement.classList.add('waiting');
@@ -2687,6 +2940,8 @@
       currentAutoTestIndex = 0;
       currentTestStep = 0;
       testResults = {};
+      amb82Notes = [];
+      ['link', 'color', 'apriltag', 'objects'].forEach(key => amb82Row(key, null, '---'));
       selectedTests = [];
 
       TEST_ITEMS.forEach(({ id }) => {
@@ -2734,7 +2989,8 @@
       { id: 'analog', icon: '📊', label: '類比讀值 (GPIO32)', start: () => startAnalogTest() },
       { id: 'output', icon: '💡', label: '數位／PWM 輸出', start: () => startOutputTest() },
       { id: 'encmanual', icon: '🔄', label: '編碼器手轉', start: () => startEncoderManualTest() },
-      { id: 'i2c', icon: '🔌', label: 'I2C 從機連線', start: () => startI2cTest() }
+      { id: 'i2c', icon: '🔌', label: 'I2C 從機連線', start: () => startI2cTest() },
+      { id: 'amb82', icon: '📷', label: 'AMB82 相機', start: () => startAmb82Test() }
     ];
 
     const testItem = id => TEST_ITEMS.find(t => t.id === id);
@@ -2762,6 +3018,7 @@
       autoTestMode = true;
       currentAutoTestIndex = 0;
       testResults = {};
+      amb82Notes = [];
       document.getElementById('results-section').style.display = 'none';
       selectedTests.forEach(id => updateTestItemStatus(id, 'waiting'));
 
@@ -2916,6 +3173,7 @@
 
     // 頁面卸載時清理
     window.onbeforeunload = function() {
+      amb82Cancel();
       // 停止所有馬達
       if (isConnected) {
         sendCommand({ type: 'motorControl', motor: 'M1', speed: 0 });

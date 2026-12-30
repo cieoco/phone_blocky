@@ -7,6 +7,7 @@ root = Path(__file__).resolve().parents[1]
 src = (root / 'src/CommandProcessor.h').read_text(encoding='utf8')
 routing = src[src.index('  void receiveVision('):src.index('  CommandProcessor(MotorController')]
 dispatch = src.split('case CMD_AMB82_SET_MODE:', 1)[1].split('        break;', 1)[0]
+switch = src[src.index('  void switchVisionMode('):src.index('  // 硬體檢測頁的「AMB82 相機」')]
 code = r'''
 #include <cassert>
 #include <cstring>
@@ -50,7 +51,7 @@ struct Board {
   VisionObservation vision;
   uint8_t requestedVisionMode=0;
   uint32_t modeRequestedAt=0;
-''' + routing + '''
+''' + routing + switch + '''
   void request(int mode) {
     struct {int value;} cmd{mode};
 ''' + dispatch + r'''

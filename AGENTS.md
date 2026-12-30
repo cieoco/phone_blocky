@@ -116,8 +116,8 @@ blockly.html          ← 頁面容器，載入以下四個 JS 模組（blockly.
   app.js        (4) IR 陣列 → PROG JSON → WebSocket 送出
 blockly_test.html     ← Blockly 測試頁
 joy.html + joy.js     ← 即時觸控搖桿 → cmd JSON（含角度模式）
-hardware_test.html    ← 12 項硬體檢測（馬達/編碼器/舵機/感測器/數位-PWM 輸出/
-                        編碼器手轉/I2C 從機）。詳細區預設收合、底部執行列可中止；
+hardware_test.html    ← 13 項硬體檢測（馬達/編碼器/舵機/感測器/數位-PWM 輸出/
+                        編碼器手轉/I2C 從機/AMB82 相機）。詳細區預設收合、底部執行列可中止；
                         項目清單由 TEST_ITEMS 表驅動（報告也從它推導）
 ai.html               ← AI 自然語言 → PROG（瀏覽器直接呼叫 Azure；ai-relay/ 為選用獨立服務）
 set.html              ← WiFi 設定、PID 與編碼器/減速比/保持參數

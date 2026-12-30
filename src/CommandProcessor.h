@@ -1548,7 +1548,7 @@ public:
     if (strcmp(mode, "hardwareTest") == 0) {
       const char *test = doc["test"] | "";
       const char *type = doc["type"] | "";
-      for (const char *t : {"motorControl", "outputTest", "servoTest"}) {
+      for (const char *t : {"motorControl", "outputTest", "servoTest", "amb82Mode"}) {
         if (strcmp(test, t) == 0 || strcmp(type, t) == 0) return true;
       }
       return false;
@@ -2273,7 +2273,69 @@ public:
         responseDoc["supported"] = false;   // 桌上模式韌體沒有從機功能
       }
       sendJsonResponseCallback(responseDoc, replyChannel);
+    } else if (strcmp(test, "amb82Status") == 0 || strcmp(type, "amb82Status") == 0) {
+      sendAmb82Status();
+    } else if (strcmp(test, "amb82Mode") == 0 || strcmp(type, "amb82Mode") == 0) {
+      // 只切換相機的辨識模式，不動馬達。和積木「AMB82 切換辨識模式」走同一條路徑。
+      const char *set = doc["set"] | "";
+      const int wanted = strcmp(set, "color") == 0 ? 1 : strcmp(set, "apriltag") == 0 ? 2 :
+                         strcmp(set, "objects") == 0 ? 3 : 0;
+      if (!wanted) { sendError("invalid_mode"); return; }
+      if (pendingProgram || setupRunning.load() || programState.load()) { sendError("program_running"); return; }
+      switchVisionMode(uint8_t(wanted));
     }
+  }
+
+  // 直連時直接從 UART2 送給相機；從機版沒開直連時，登記給主控的 0x69 輪詢轉送。
+  void switchVisionMode(uint8_t mode)
+  {
+    if (amb82direct::enabled()) amb82direct::requestMode(mode);
+#if I2C_SLAVE_MODE
+    else setVisionModeRequest(mode);
+#endif
+  }
+
+  // 硬體檢測頁的「AMB82 相機」：來源、目前模式、有沒有看到目標和讀值。
+  void sendAmb82Status()
+  {
+    if (!sendJsonResponseCallback) return;
+    const auto status = visionStatus();
+    driverelay::RecorderStatus recorder;
+    driverelay::AutoStatus autodrive;
+    DynamicJsonDocument out(512);
+    out["type"] = "amb82Status";
+    out["active"] = amb82direct::enabled();
+    out["stored"] = amb82direct::stored();
+    out["ready"] = amb82direct::ready();
+#if I2C_SLAVE_MODE
+    out["relay"] = !amb82direct::enabled();
+#else
+    out["relay"] = false;
+#endif
+    // 錄影與自動駕駛是另一支相機程式，不送辨識結果
+    out["recorder"] = amb82direct::recorder(recorder);
+    out["autodrive"] = amb82direct::autodrive(autodrive);
+    out["found"] = status.found;
+    switch (status.mode) {
+      case VisionObservation::Mode::Waiting: out["mode"] = "waiting"; break;
+      case VisionObservation::Mode::Stale: out["mode"] = "stale"; break;
+      case VisionObservation::Mode::Color:
+        out["mode"] = "color";
+        out["bearing10"] = readVision(1, -1);
+        out["mm"] = readVision(2, -1);
+        break;
+      case VisionObservation::Mode::Tag:
+        out["mode"] = "apriltag";
+        out["id"] = readVision(6, -1);
+        break;
+      case VisionObservation::Mode::Objects:
+        out["mode"] = "objects";
+        out["count"] = readVision(14, -1);
+        out["class"] = readVision(16, -1);
+        out["score"] = readVision(17, -1);
+        break;
+    }
+    sendJsonResponseCallback(out, replyChannel);
   }
 
   // 可以讓硬體檢測頁輸出的腳位白名單。
@@ -3738,11 +3800,7 @@ public:
         break;
       }
       case CMD_AMB82_SET_MODE:
-        // 直連時直接從 UART2 送給相機；從機版沒開直連時，登記給主控的 0x69 輪詢轉送。
-        if (amb82direct::enabled()) amb82direct::requestMode(cmd.value);
-#if I2C_SLAVE_MODE
-        else setVisionModeRequest(cmd.value);
-#endif
+        switchVisionMode(uint8_t(cmd.value));
         break;
       case CMD_PLOT: {
         // 先看節流再讀值：要丟掉的那筆不必去量（超音波一次最多卡 30ms）
