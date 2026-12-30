@@ -64,6 +64,7 @@ const html = fs.readFileSync(path.join(__dirname, '../src/PhoneDrivePage.h'), 'u
   // 自動駕駛：等相機、行駛中、停車、錯誤原因
   const autoOff = () => p.locator('#a').isDisabled();
   await p.waitForTimeout(150); assert(!await autoOff());
+  await p.evaluate(() => { q.value = 100; q.oninput(); }); assert.equal(await p.textContent('#av'), '100%');
   await p.evaluate(() => { q.value = 25; q.oninput(); }); await p.click('#a'); await text('s', '相機準備中');
   assert((await p.evaluate(() => sent)).includes('A,25')); assert(await autoOff() && await disabled());
   await set({auto: 2, label: 2, conf: 83}); await text('s', '自動駕駛中'); await text('d', '微左，信心 83%');

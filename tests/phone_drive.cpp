@@ -159,9 +159,9 @@ int main() {
     // 相機沒有回應：10 秒後放棄。
     a.state = 0; assert(!start()); step(9900, false); assert(r.c.autoState() == 1);
     step(200, false); assert(r.c.autoNotice() == AutoNotice::NoAnswer && still());
-    // 速度限制在 20..60；之後手動開車照常。
-    a.state = 2; r.c.drive(1, 0, 0, t); assert(!r.c.automatic(1, 100, true, t)); a.steering = 0; step(300, true);
-    assert(r.motor[3] == -60 && r.motor[4] == -60);
+    // 速度限制在 20..100；之後手動開車照常。
+    a.state = 2; r.c.drive(1, 0, 0, t); assert(!r.c.automatic(1, 150, true, t)); a.steering = 0; step(300, true);
+    assert(r.motor[3] == -100 && r.motor[4] == -100);
     r.c.halt(); step(100, true); r.c.drive(1, 50, 0, t); r.run(t += 50);
     assert(r.motor[3] == -50 && r.flags == 1 && r.c.autoNotice() == AutoNotice::None);
   }

@@ -21,7 +21,7 @@ constexpr uint32_t kChangeFrameMs = 20;   // 值有變化時可提早送
 constexpr uint32_t kTailMs = 3000;        // 放手後再送一段時間的「未駕駛、未錄影」
 constexpr uint32_t kRecordGraceMs = 1500; // 按下錄影後，相機更新狀態所需的時間
 
-constexpr int kAutoMin = 20, kAutoMax = 60;    // 自動駕駛的油門範圍（%）
+constexpr int kAutoMin = 20, kAutoMax = 100;    // 自動駕駛的油門範圍（%）
 constexpr uint32_t kAutoLoadMs = 10000;   // 等相機讀完模型、送出第一個結果的時間
 constexpr uint32_t kAutoResultMs = 400;   // 相機約每 100 ms 一個結果，這麼久沒有新的就停車
 constexpr uint32_t kAutoGraceMs = 1000;   // 剛開始時，相機的回報可能還是上一次的錯誤

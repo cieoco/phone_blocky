@@ -27,7 +27,7 @@ details{margin-top:16px;border-top:1px solid #ccc;padding-top:12px}summary{font-
 <div class="row"><button id="b" disabled>開始錄影</button><button id="a" disabled>自動駕駛</button></div>
 <div class="row"><button id="e">停車</button></div>
 <label>最高動力 <span id="pv"></span><input id="p" type="range" min="20" max="100" step="5"></label>
-<label>自動駕駛速度 <span id="av"></span><input id="q" type="range" min="20" max="60" step="5"></label>
+<label>自動駕駛速度 <span id="av"></span><input id="q" type="range" min="20" max="100" step="5"></label>
 <details><summary>輪子設定</summary>
 <label>左輪馬達<select id="l"><option>1<option>2<option>3<option>4</select></label>
 <label>左輪反向<input id="li" type="checkbox"></label>
@@ -44,7 +44,7 @@ LABEL=['左轉','右轉','微左','微右','直走'],
 AUTOFAULT=['','找不到 SD 卡。','SD 卡裡沒有模型檔 NN_MDL/imgclassification.nb。','模型檔的格式不對，請重新轉換。','模型無法啟動，請重新開啟相機電源。'],
 AUTONOTE=['','相機沒有開始辨識，車子沒有動。','相機沒有新的結果，車子已停下。','','你碰到搖桿，已經換回手動。','自動駕駛已停止。'];
 let ws,st=null,at=0,x=0,y=0,cfg={p:60,q:30},wheels='',timed=0;
-try{const o=JSON.parse(localStorage.getItem('phoneDrive')||'{}');cfg.p=Math.min(100,Math.max(20,+o.p||60));cfg.q=Math.min(60,Math.max(20,+o.q||30))}catch(e){}
+try{const o=JSON.parse(localStorage.getItem('phoneDrive')||'{}');cfg.p=Math.min(100,Math.max(20,+o.p||60));cfg.q=Math.min(100,Math.max(20,+o.q||30))}catch(e){}
 function save(){try{localStorage.setItem('phoneDrive',JSON.stringify(cfg))}catch(e){}}
 function form(){$('p').value=cfg.p;$('pv').textContent=cfg.p+'%';$('q').value=cfg.q;$('av').textContent=cfg.q+'%'}
 // 輪子設定存在車上，每支手機看到的都一樣
