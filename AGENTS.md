@@ -39,11 +39,9 @@ uvicorn main:app --reload --port 8000
 ```powershell
 python usb.py       # Tkinter 互動式 USB 序列指令
 python usb_plot.py  # Tkinter + matplotlib 即時繪圖
-python inst.py      # Azure 語音辨識 → 序列指令（實驗用，需本機 config.py）
 ```
 
-`config.py` 只存放 `inst.py` 用的 Azure 金鑰（`KEY`、`END`），**已列入 `.gitignore`，不可再加回版控**；
-新環境請自行建立。任何金鑰、密碼一律不得寫進會被 commit 的檔案。
+`config.py` 仍列在 `.gitignore`：舊電腦上可能留有已停用的 Azure 金鑰，不可加回版控。任何金鑰、密碼一律不得寫進會被 commit 的檔案。
 
 ### 桌面調校工具（motor_tuner/，選用）
 

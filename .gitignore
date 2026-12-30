@@ -29,7 +29,7 @@ venv/
 # Claude Code local tooling
 .claude/
 
-# Local secrets (Azure key for inst.py) — never commit
+# Local secrets — never commit
 config.py
 .env
 /include/referee_wifi.local.h
