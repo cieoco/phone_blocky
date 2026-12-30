@@ -7,13 +7,15 @@ const html = fs.readFileSync(path.join(__dirname, '../src/PhoneDrivePage.h'), 'u
   const errors = []; p.on('pageerror', e => errors.push(String(e)));
   await p.route('**/*', r => r.fulfill({contentType: 'text/html; charset=utf-8', body: html}));
   await p.addInitScript(() => {
-    window.sent = []; window.mute = false; window.opened = 0;
+    window.sent = []; window.mute = false; window.opened = 0; window.raw = []; window.stuck = 0; window.socks = [];
     window.reply = {error: '', why: '', mine: true, armed: true, notice: 0, left: 0, right: 0, rec: false, link: true,
       vision: false, camera: true, card: 1, drive: 3, fault: 0, run: 0, photos: 0, lm: -3, rm: -4,
       can: true, auto: 0, an: 0, ae: 0, label: 4, conf: 0};
-    window.WebSocket = class { constructor(u) { this.url = u; this.readyState = 0; this.bufferedAmount = 0; ++opened;
-      setTimeout(() => { this.readyState = 1; }, 5); }
-      send(t) { if (mute) return; sent.push(t);
+    window.WebSocket = class { constructor(u) { this.url = u; this.readyState = 0; this.bufferedAmount = 0; this.no = ++opened; socks.push(this);
+      setTimeout(() => { this.readyState = 1; this.onopen && this.onopen(); }, 5); }
+      send(t) { if (mute || this.no === stuck) return; raw.push([this.no, t]); if (t[0] === 'H') return;
+        if (!'MT'.includes(t[0])) { t = t.replace(/,\d+$/, ''); if (t[0] !== 'D' && sent[sent.length - 1] === t) return; }
+        sent.push(t);
         reply.error = '';
         if (t[0] === 'M') { if (window.saveFails) reply.error = 'save'; else [reply.lm, reply.rm] = t.slice(2).split(',').map(Number); }
         if (t[0] === 'A') reply.auto = +t.slice(2) ? 1 : 0;
@@ -96,6 +98,30 @@ const html = fs.readFileSync(path.join(__dirname, '../src/PhoneDrivePage.h'), 'u
   assert.equal(await p.evaluate(() => logs.length), count);     // 沒有新事件就不再記
   await p.evaluate(() => drop('測試')); await p.evaluate(() => connect()); await p.waitForTimeout(200);
   assert((await first()).includes('測試')); assert((await p.evaluate(() => g.textContent)).includes('弱'));
+  // 兩條連線：同一個編號、駕駛命令輪流送、停車兩條都送、序號遞增
+  await p.reload(); await text('s', '可以開車'); await p.waitForTimeout(300);
+  await p.evaluate(() => { raw.length = 0; }); await p.click('#e'); await p.waitForTimeout(300);
+  const raw = await p.evaluate(() => raw), of = k => raw.filter(x => x[1][0] === k);
+  assert.equal(new Set(of('D').map(x => x[0])).size, 2); assert.equal(new Set(of('E').map(x => x[0])).size, 2);
+  assert.equal(new Set(of('E').map(x => x[1])).size, 1);
+  const seqs = of('D').map(x => +x[1].split(',')[3]); assert(seqs.every((v, i) => !i || v > seqs[i - 1]));
+  // 一條卡住：畫面不變、命令不斷，只換掉那一條
+  const before = await p.evaluate(() => { stuck = 1; raw.length = 0; return [logs.length, opened]; });
+  await p.waitForTimeout(3500); assert.equal(await p.textContent('#s'), '可以開車');
+  assert(await p.evaluate(() => raw.length) >= 30);
+  assert.deepEqual(await p.evaluate(() => [logs.length, opened, socks[0].readyState, socks[1].readyState]), [before[0], before[1] + 1, 3, 1]);
+  // 舊的回應晚到不會蓋掉新的
+  await p.evaluate(() => { reply.t = 50000; }); await p.waitForTimeout(200);
+  await p.evaluate(() => links[0].w.onmessage({data: JSON.stringify({...reply, t: 49000, why: 'program'})})); assert.equal(await p.evaluate(() => st.why), '');
+  // 連線方式
+  await p.evaluate(() => { window.posts = []; window.fetch = async (u, o) => { if (o) { posts.push(String(o.body)); return {ok: !window.refuse, status: window.refuse || 200}; }
+    return {json: async () => ({direct: false, channel: 0, using: 6, name: '', next: 'CAR-1A2B'})}; }; n.open = true; });
+  await text('nn', '頻道 6'); assert(!await p.isVisible('#nc'));
+  await p.selectOption('#nd', '1'); await text('nh', 'CAR-1A2B'); await text('nh', '192.168.4.1/drive'); await p.selectOption('#nc', '11');
+  await p.evaluate(() => { refuse = 409; }); await p.click('#ns'); await text('ne', '請先停下來'); assert(!await p.isDisabled('#ns'));
+  await p.evaluate(() => { refuse = 0; }); await p.click('#ns'); await text('ne', '正在重新開機');
+  assert.deepEqual(await p.evaluate(() => posts), ['direct=1&channel=11', 'direct=1&channel=11']);
+  if (process.argv[5]) await p.screenshot({path: process.argv[5], fullPage: true});
   for (const [width, height] of [[320, 560], [375, 760], [812, 375]]) {
     await p.setViewportSize({width, height});
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'width ' + width);

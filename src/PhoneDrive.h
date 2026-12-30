@@ -53,6 +53,24 @@ struct Output {
   uint8_t detail[driverelay::kBytes] = {0};       // 油門、方向、輪子設定（@W）
 };
 
+// 同一支手機會開兩條連線，其中一條卡住時另一條照常。每個命令帶遞增的序號：
+// 卡住的連線之後才送到的舊命令不能再生效，但「停」不管多晚到都要執行一次。
+class Order {
+  uint32_t last_ = 0, stop_ = 0;
+public:
+  bool newer(uint32_t sequence) {
+    if (sequence <= last_) return false;
+    last_ = sequence;
+    return true;
+  }
+  bool stop(uint32_t sequence) {
+    newer(sequence);
+    if (sequence <= stop_) return false;   // 另一條連線已經送到
+    stop_ = sequence;
+    return true;
+  }
+};
+
 class Controller {
 public:
   // 回傳 nullptr 代表接受。

@@ -3,7 +3,9 @@
 #include <cassert>
 #include <cstdio>
 #include <initializer_list>
+#include "ApChannel.h"
 #include "PhoneDrive.h"
+#include "StaPause.h"
 using namespace phonedrive;
 
 struct Rig {
@@ -24,6 +26,26 @@ struct Rig {
 };
 
 int main() {
+  // 兩條連線：晚到的舊命令不生效，停車只執行一次，但再晚到也會執行。
+  { Order o; assert(o.newer(1) && o.newer(3) && !o.newer(2) && !o.newer(3));
+    assert(o.stop(4) && !o.stop(4) && !o.newer(4) && o.newer(5));
+    assert(o.newer(20) && o.stop(10) && !o.stop(10) && !o.newer(15) && o.newer(21)); }
+  // 暫停基地台：開車頁從熱點開啟才暫停；手機短暫斷線不恢復，連續 30 秒沒有裝置才恢復。
+  for (uint32_t t : {1000u, 0xffffff00u}) {
+    StaPause p; assert(p.update(t, false, false, true) == StaPause::None && !p.paused());
+    assert(p.update(t, true, true, true) == StaPause::None);          // 有人從基地台開車，不切斷
+    assert(p.update(t, true, false, true) == StaPause::Pause && p.paused());
+    assert(p.update(t += 60000, false, false, true) == StaPause::None && p.paused());   // 頁面關了但手機還在
+    assert(p.update(t += 29999, false, false, false) == StaPause::None);
+    assert(p.update(t += 10, true, false, false) == StaPause::None);  // 又連上，重新計時
+    assert(p.update(t += 29999, false, false, false) == StaPause::None && p.paused());
+    assert(p.update(t += 1, false, false, false) == StaPause::Resume && !p.paused());
+  }
+  // 熱點頻道：避開吵的，差不多空時用板子編號分散。
+  { apchannel::Survey empty; assert(empty.pick(0) == 1 && empty.pick(1) == 6 && empty.pick(2) == 11);
+    apchannel::Survey s; s.add(1, -40); s.add(6, -45); for (int id = 0; id < 9; ++id) assert(s.pick(id) == 11);
+    apchannel::Survey m; m.add(3, -40); for (int id = 0; id < 9; ++id) assert(m.pick(id) == 11);
+    assert(apchannel::valid(0) && apchannel::valid(11) && !apchannel::valid(3) && !apchannel::valid(-1)); }
   // 和 Donkey Car 的 TwoWheelSteeringThrottle 相同：內側輪減速，打滿時停住；油門 0 時不動。
   auto is = [](Wheels w, int left, int right) { return w.left == left && w.right == right; };
   assert(is(mix(60, 0), 60, 60) && is(mix(60, 50), 30, 60) && is(mix(60, -50), 60, 30));

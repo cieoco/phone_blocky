@@ -13,6 +13,8 @@
 #if !COMPETITION_COMPETITOR
 #include "FunctionPanelSocket.h"
 #include "PhoneDriveSocket.h"
+#include "ApChannel.h"
+#include "StaPause.h"
 #endif
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -115,6 +117,66 @@ private:
 
 #if !COMPETITION_COMPETITOR
   uint32_t signalAt = 0;
+  StaPause staPause;
+  // 手機直接連車子：不連基地台，頻道固定。設定在開車頁，存在 NVS「wifi」的 direct、apChannel。
+  bool directMode = false;
+  uint8_t apChannelSetting = 0, apChannel = 1;   // 設定（0 = 自動）與實際使用
+
+  void loadDirectMode() {
+    Preferences stored;
+    if (!stored.begin("wifi", true)) return;
+    directMode = stored.getUChar("direct", 0) == 1;
+    apChannelSetting = stored.getUChar("apChannel", 0);
+    stored.end();
+    if (!apchannel::valid(apChannelSetting)) apChannelSetting = 0;
+  }
+  bool saveDirectMode(bool direct, uint8_t channel) {
+    Preferences stored;
+    if (!stored.begin("wifi", false)) return false;
+    const bool ok = stored.putUChar("apChannel", channel) == 1 && stored.putUChar("direct", direct) == 1 &&
+                    stored.getUChar("apChannel", 255) == channel && stored.getUChar("direct", 255) == direct;
+    stored.end();
+    return ok;
+  }
+  // 開機時呼叫一次。自動選頻道要掃描約 2 秒，之後開車時不再掃描。
+  void chooseApChannel() {
+    apChannel = apChannelSetting;
+    if (apChannel) return;
+    apchannel::Survey survey;
+    const int found = WiFi.scanNetworks(false, true);
+    for (int i = 0; i < found; ++i) survey.add(WiFi.channel(i), WiFi.RSSI(i));
+    WiFi.scanDelete();
+    uint8_t mac[6] = {0};
+    WiFi.macAddress(mac);
+    apChannel = survey.pick(mac[5]);
+    Serial.printf("[WiFi] 直接連線：掃到 %d 個熱點，使用頻道 %u\n", found, apChannel);
+  }
+  void attachCarWifi() {
+    server.on("/api/car-wifi", HTTP_GET, [this](AsyncWebServerRequest *request) {
+      StaticJsonDocument<256> doc;
+      doc["direct"] = directMode;
+      doc["channel"] = apChannelSetting;
+      doc["paused"] = staPause.paused();
+      doc["using"] = WiFi.channel();
+      doc["name"] = directMode ? directApName() : String();
+      doc["next"] = directApName();
+      String out;
+      serializeJson(doc, out);
+      request->send(200, "application/json", out);
+    });
+    server.on("/api/car-wifi", HTTP_POST, [this](AsyncWebServerRequest *request) {
+      const int channel = request->arg("channel").toInt();
+      const String direct = request->arg("direct");
+#if I2C_SLAVE_MODE
+      if (rejectNetworkSettings(request)) return;
+#endif
+      if ((direct != "0" && direct != "1") || !apchannel::valid(channel)) { request->send(400, "text/plain", "format"); return; }
+      if (phoneDrive.busy()) { request->send(409, "text/plain", "driving"); return; }
+      if (!saveDirectMode(direct == "1", uint8_t(channel))) { request->send(500, "text/plain", "save"); return; }
+      request->send(200, "text/plain", "ok");
+      scheduleRestart(1000);
+    });
+  }
   // 每秒記一次訊號強度給開車頁。
   void sampleSignal(uint32_t now) {
     if (now - signalAt < 1000) return;
@@ -135,7 +197,11 @@ private:
     if (apPassword == nullptr || strlen(apPassword) == 0) {
       apPassword = "12345678";
     }
-    bool apResult = WiFi.softAP(apName.c_str(), apPassword, Student::channel(), 0, 4);
+    uint8_t channel = Student::channel();
+#if !COMPETITION_COMPETITOR
+    if (directMode) channel = apChannel;
+#endif
+    bool apResult = WiFi.softAP(apName.c_str(), apPassword, channel, 0, 4);
     if (apResult) {
       // 記下「實際廣播出去的是哪個名字」。AP 名稱在這裡定案之後就不再更動
       // （重設 softAP 會把學生已連上的手機踢掉），所以 /api/wifi 必須回報
@@ -174,11 +240,20 @@ private:
     const String ssid = stored.getString("ssid", staSsid);
     const String password = stored.getString("password", staPassword);
     stored.end();
+#if !COMPETITION_COMPETITOR
+    if (directMode) {                      // 不連基地台，只更新熱點名稱
+      if (!startAccessPoint()) cmdProcessor.scheduleNetworkReload(1000);
+      return;
+    }
+#endif
     {
       std::lock_guard<std::mutex> lock(networkStateMutex);
       staSsid = ssid;
       staPassword = password;
     }
+#if !COMPETITION_COMPETITOR
+    staPause.clear();                      // 剛改完設定，先試著連一次
+#endif
     WiFi.disconnect(false, false);
     staWasConnected = false;
     staRetryAt = staRetryBackoff = 0;
@@ -442,6 +517,16 @@ public:
     WiFi.setAutoReconnect(!Student::paired());   // 只用在下面開機等待的 10 秒
     Student::stationConfigured(staSsid.length()>0);
     if(Student::paired() || Student::managed()){staSsid="";staPassword="";WiFi.disconnect(false,false);}
+#if !COMPETITION_COMPETITOR
+    loadDirectMode();
+    if (directMode) {
+      staSsid = "";
+      staPassword = "";
+      WiFi.setAutoReconnect(false);
+      WiFi.disconnect(false, false);
+      chooseApChannel();
+    }
+#endif
     if (staSsid.length() > 0 && staPassword.length() > 0) {
       WiFi.begin(staSsid.c_str(), staPassword.c_str());
       Serial.printf("嘗試連線至路由器 ssid=%s（密碼 %u 字元）...\n",
@@ -716,6 +801,7 @@ public:
 #else
     panelSocket.begin(server);
     phoneDrive.begin(server);
+    attachCarWifi();
 #endif
     // 靜態檔案服務
     server.serveStatic("/", LittleFS, "/")
@@ -870,7 +956,16 @@ public:
   // 順帶守住 SSID 的 32 bytes 上限：中文名稱一個字 3 bytes，接上 IP 很容易
   // 超過，而 softAP() 超過就是直接失敗、AP 整個不見（最難查的那種症狀）。
   // 超長時保 IP、截名稱——IP 才是這裡非看到不可的資訊。
+  // 直接連線時的熱點名稱：沒有自訂名稱就用 CAR-MAC 末四碼，每台車都不同。
+  String directApName() {
+    const String name = getAPName();
+    return truncateUtf8(name == getDefaultAPName() ? "CAR-" + macSuffix() : name, (int)kMaxSsidBytes);
+  }
+
   String buildBroadcastAPName() {
+#if !COMPETITION_COMPETITOR
+    if (directMode) return directApName();
+#endif
     String name = getAPName();
     if (name.length() == 0 && strlen(CONFIG_AP_NAME) > 0) {
       name = CONFIG_AP_NAME;
@@ -969,6 +1064,23 @@ public:
 #endif
     if (Student::paired() || Student::managed() || staSsid.length() == 0 || staPassword.length() == 0) return;
 
+#if !COMPETITION_COMPETITOR
+    switch (staPause.update(now, phoneDrive.directPage(now), phoneDrive.routerDriver(now), WiFi.softAPgetStationNum() > 0)) {
+      case StaPause::Pause:                // 熱點不重設，留在目前的頻道
+        Serial.println("[WiFi] 手機從熱點開車，暫停連基地台");
+        WiFi.disconnect(false, false);
+        staWasConnected = false;
+        return;
+      case StaPause::Resume:
+        Serial.println("[WiFi] 熱點 30 秒沒有裝置，恢復連基地台");
+        staRetryBackoff = 0;
+        staRetryAt = now ? now : 1;
+        break;
+      default: break;
+    }
+    if (staPause.paused()) return;
+#endif
+
     if (WiFi.status() == WL_CONNECTED) {
       if (!staWasConnected) {
         staWasConnected = true;
@@ -992,10 +1104,6 @@ public:
     }
 
     if (staRetryAt == 0 || (long)(now - staRetryAt) < 0) return;
-#if !COMPETITION_COMPETITOR
-    // 重連要換頻道掃描。手機正從車子的熱點開車時先不找基地台，關掉開車頁後再找。
-    if (phoneDrive.driving() && WiFi.softAPgetStationNum()) return;
-#endif
 
     // 退避：5s → 10s → 20s → 40s → 60s 上限。不無限縮短間隔，免得連不上的
     // 板子一直重打 WiFi 堆疊，拖累同時在跑的 Web 伺服器與（從機模式的）I2C。

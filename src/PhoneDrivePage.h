@@ -15,7 +15,7 @@ h1{font-size:20px;margin:0 0 12px}#s{font-size:26px;font-weight:700;margin:0}#d{
 #t i,#w i{position:absolute;left:50%;top:50%;width:72px;height:72px;margin:-36px 0 0 -36px;border-radius:50%;background:#111;pointer-events:none}
 .off #t,.off #w{border-color:#aaa}.off i{background:#aaa!important}
 .row{display:flex;gap:12px}.row{margin-bottom:12px}button{font:inherit;font-weight:700;flex:1;padding:16px 8px;border:0;border-radius:8px;background:#111;color:#fff}
-#e{background:#c00}button:disabled{background:#ccc;color:#555}
+[hidden]{display:none!important}#e{background:#c00}button:disabled{background:#ccc;color:#555}
 label{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px}
 select{font:inherit;padding:6px}input[type=range]{flex:1;max-width:220px}input[type=checkbox]{width:24px;height:24px}
 details{margin-top:16px;border-top:1px solid #ccc;padding-top:12px}summary{font-weight:700;min-height:32px}
@@ -34,6 +34,10 @@ details{margin-top:16px;border-top:1px solid #ccc;padding-top:12px}summary{font-
 <label>右輪馬達<select id="r"><option>1<option>2<option>3<option>4</select></label>
 <label>右輪反向<input id="ri" type="checkbox"></label>
 <p id="we" role="alert"></p><p>設定存在車上，每支手機都一樣。油門往上推時車子要直直前進。會打轉就把其中一輪反向，會倒退就兩輪都反向；方向往左卻右轉，就把左右輪對調。</p></details>
+<details id="n"><summary>連線方式</summary><p id="nn"></p>
+<label>連線方式<select id="nd"><option value="0">經過 Wi-Fi 基地台<option value="1">手機直接連車子</select></label>
+<label id="nl">頻道<select id="nc"><option value="0">自動<option>1<option>6<option>11</select></label>
+<p id="nh"></p><button id="ns" disabled>儲存並重新開機</button><p id="ne" role="alert"></p></details>
 <details><summary>連線紀錄</summary><p id="g"></p><p id="h" style="white-space:pre-line"></p></details>
 <script>
 const $=i=>document.getElementById(i),
@@ -45,7 +49,7 @@ LABEL=['左轉','右轉','微左','微右','直走'],
 AUTOFAULT=['','找不到 SD 卡。','SD 卡裡沒有模型檔 NN_MDL/imgclassification.nb。','模型檔的格式不對，請重新轉換。','模型無法啟動，請重新開啟相機電源。'],
 AUTONOTE=['','相機沒有開始辨識，車子沒有動。','相機沒有新的結果，車子已停下。','','你碰到搖桿，已經換回手動。','自動駕駛已停止。'];
 RESET={3:'程式要求重新開機',4:'程式錯誤',5:'程式卡住',6:'程式卡住',7:'程式卡住',9:'電壓不足'};
-let ws,st=null,at=0,x=0,y=0,cfg={p:60,q:30},wheels='',timed=0;
+let st=null,at=0,x=0,y=0,cfg={p:60,q:30},wheels='',timed=0;
 try{const o=JSON.parse(localStorage.getItem('phoneDrive')||'{}');cfg.p=Math.min(100,Math.max(20,+o.p||60));cfg.q=Math.min(100,Math.max(20,+o.q||30))}catch(e){}
 function save(){try{localStorage.setItem('phoneDrive',JSON.stringify(cfg))}catch(e){}}
 function form(){$('p').value=cfg.p;$('pv').textContent=cfg.p+'%';$('q').value=cfg.q;$('av').textContent=cfg.q+'%'}
@@ -71,7 +75,12 @@ const sticks=[{id:'t',up:1},{id:'w',up:0}].map(s=>({...s,e:$(s.id),finger:null})
 function reach(s){return(s.up?s.e.clientHeight:s.e.clientWidth)/2-40}
 function put(s,v){if(s.up)y=v;else x=v;s.e.firstChild.style.transform=s.up?'translateY('+-v*reach(s)+'px)':'translateX('+v*reach(s)+'px)'}
 function center(){for(const s of sticks){s.finger=null;put(s,0)}}
-function send(t){if(ws&&ws.readyState===1&&(t[0]!=='D'||!ws.bufferedAmount))ws.send(t)}
+// 同時開兩條連線。駕駛命令輪流送，停車、錄影、自動駕駛兩條都送，其中一條卡住時車子才不會停
+const links=[null,null],sid=65536+Math.floor(Math.random()*2e9);let seq=0,turn=0,recycled=0;
+function send(t){const o=links.filter(l=>l&&l.w.readyState===1);
+if(t[0]==='D'){const f=o.filter(l=>!l.w.bufferedAmount);if(f.length)f[turn++%f.length].w.send(t+','+ ++seq)}
+else if(t[0]==='M'||t[0]==='T'){o.sort((a,b)=>b.at-a.at);if(o[0])o[0].w.send(t)}
+else{++seq;for(const l of o)l.w.send(t+','+seq)}}
 function command(){const dead=v=>Math.abs(v)<.08?0:v,
 t=Math.round(dead(y)*cfg.p),s=Math.round(-dead(x)*100);
 return'D,'+(t||0)+','+(s||0)}
@@ -96,10 +105,14 @@ $('h').textContent=logs.join('\n')||'還沒有停車紀錄。';
 $('s').textContent=s;$('d').textContent=d;$('c').className=mine?'':'off';
 const rec=ok&&st.rec;$('b').textContent=rec?'停止錄影':'開始錄影';
 $('b').disabled=!(rec||(mine&&st.armed&&!st.auto&&st.camera&&st.card!=0&&st.card!=3))}
-function connect(){if(document.hidden)return;const w=new WebSocket('ws://'+location.host+'/drive-ws');ws=w;timed=0;at=performance.now();
-w.onmessage=e=>{try{st=JSON.parse(e.data)}catch(_){return}at=performance.now();why();if(st.error==='save')$('we').textContent='設定沒有存成功，請再試一次。';show()};
-w.onclose=()=>{if(ws===w){if(st)left='手機和車子的連線中斷';ws=null;st=null;center();show();setTimeout(()=>{if(!ws)connect()},1000)}}}
-function drop(t){if(st)left=t;const w=ws;ws=null;st=null;center();show();if(w){w.onclose=w.onmessage=null;w.close()}}
+function dial(i){if(document.hidden||links[i])return;const w=new WebSocket('ws://'+location.host+'/drive-ws'),l={w,at:performance.now()};links[i]=l;
+w.onopen=()=>w.send('H,'+sid);
+w.onmessage=e=>{let v;try{v=JSON.parse(e.data)}catch(_){return}at=l.at=performance.now();
+if(st&&v.t<st.t&&st.t-v.t<10000)return;st=v;why();if(st.error==='save')$('we').textContent='設定沒有存成功，請再試一次。';show()};
+w.onclose=()=>{if(links[i]!==l)return;links[i]=null;if(!links[1-i]){if(st)left='手機和車子的連線中斷';st=null;center();show()}setTimeout(()=>dial(i),1000)}}
+function connect(){timed=0;dial(0);dial(1)}
+function hang(i){const l=links[i];links[i]=null;if(l){l.w.onopen=l.w.onclose=l.w.onmessage=null;l.w.close()}}
+function drop(t){if(st)left=t;hang(0);hang(1);st=null;center();show()}
 for(const s of sticks){
 const move=e=>{const b=s.e.getBoundingClientRect(),v=s.up?b.top+b.height/2-e.clientY:e.clientX-b.left-b.width/2;put(s,Math.max(-1,Math.min(1,v/reach(s))))};
 s.e.addEventListener('pointerdown',e=>{if(s.finger!==null)return;s.finger=e.pointerId;s.e.setPointerCapture(s.finger);move(e)});
@@ -115,11 +128,24 @@ for(const i of['li','ri'])$(i).onchange=()=>setWheels(+$('l').value,+$('r').valu
 $('p').oninput=()=>{cfg.p=+$('p').value;save();form()};
 $('q').oninput=()=>{cfg.q=+$('q').value;save();form()};
 // 相機沒有時鐘，由手機告訴它現在幾點，照片的日期才會正確
-function clock(){if(!ws||ws.readyState!==1||timed&&performance.now()-timed<30000)return;timed=performance.now();
+function clock(){if(!links.some(l=>l&&l.w.readyState===1)||timed&&performance.now()-timed<30000)return;timed=performance.now();
 send('T,'+Math.floor(Date.now()/1000-new Date().getTimezoneOffset()*60))}
-document.addEventListener('visibilitychange',()=>{if(document.hidden)drop('手機螢幕關閉或切換到別的程式');else if(!ws)connect()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)drop('手機螢幕關閉或切換到別的程式');else connect()});
 addEventListener('contextmenu',e=>e.preventDefault());
-setInterval(()=>{if(ws&&performance.now()-at>2500){drop('手機超過 2.5 秒收不到車子的回應');setTimeout(()=>{if(!ws)connect()},500)}else{clock();send(command())}},50);
+// 一次只換掉一條沒有回應的連線，另一條繼續送命令
+setInterval(()=>{const n=performance.now();
+if(n-recycled>2500)for(const i of[0,1])if(links[i]&&n-links[i].at>2500){recycled=n;hang(i);dial(i);break}
+clock();send(command())},50);
+// 連線方式
+function hint(){const d=$('nd').value==='1';$('nl').hidden=!d;$('nh').textContent=d?
+'重新開機後，手機改連熱點「'+net.next+'」，密碼和這塊板子原本的熱點相同，再開 http://192.168.4.1/drive。手機說「沒有網際網路」時，請選擇繼續使用；連不上就先關掉行動數據。':
+'手機和車子連同一個 Wi-Fi 基地台。手機也可以改連車子的熱點，這時車子會暫停連基地台，熱點 30 秒沒有裝置才恢復。'}
+let net={next:''};
+$('n').ontoggle=()=>{if(!$('n').open)return;$('ne').textContent='';fetch('/api/car-wifi').then(r=>r.json()).then(v=>{net=v;$('nd').value=v.direct?1:0;$('nc').value=v.channel;
+$('nn').textContent=v.direct?'現在：手機直接連車子「'+v.name+'」，頻道 '+v.using+'。':v.paused?'現在：手機連著車子的熱點，基地台連線已暫停，頻道 '+v.using+'。':'現在：經過 Wi-Fi 基地台，頻道 '+v.using+'。';$('ns').disabled=false;hint()}).catch(()=>{$('ne').textContent='讀不到車子的設定，請再打開一次。'})};
+$('nd').onchange=hint;
+$('ns').onclick=()=>{$('ns').disabled=true;fetch('/api/car-wifi',{method:'POST',body:new URLSearchParams({direct:$('nd').value,channel:$('nc').value})}).then(r=>{
+$('ne').textContent=r.ok?'已儲存，車子正在重新開機。':r.status===409?'車子正在動、錄影或由主控控制，請先停下來。':'沒有儲存成功，請再試一次。';$('ns').disabled=r.ok}).catch(()=>{$('ne').textContent='連不到車子，不確定有沒有儲存。';$('ns').disabled=false})};
 setInterval(show,500);form();connect();
 </script></html>
 )html";
