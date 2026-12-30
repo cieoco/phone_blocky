@@ -247,6 +247,9 @@ void serialTask(void *pvParameters) {
 #if I2C_SLAVE_MODE
         if (webServerHandler.usbModuleAddress(line) || webServerHandler.usbWifiSetup(line)) continue;
 #endif
+#if !COMPETITION_COMPETITOR
+        if (webServerHandler.usbAmb82Direct(line)) continue;
+#endif
 #if COMPETITION_COMPETITOR
         if(!Student::submit(line, Comm::CH_SERIAL))Serial.println("{\"ok\":false,\"err\":\"queue_full\"}");
 #else

@@ -1196,6 +1196,24 @@ private:
     sendJsonResponseCallback(resp, replyChannel);
   }
 
+  // 相機接線測試（USB 燒錄測試工具）。手機正在開車時只讀取，不插入測試用的駕駛值。
+  void sendAmb82Link() {
+    if (!sendJsonResponseCallback) return;
+    if (!phoneDriving.load()) amb82direct::probe();
+    driverelay::RecorderStatus camera;
+    const bool online = amb82direct::recorder(camera);
+    DynamicJsonDocument resp(256);
+    resp["type"] = "amb82_link";
+    resp["active"] = amb82direct::enabled();
+    resp["stored"] = amb82direct::stored();
+    resp["ready"] = amb82direct::ready();
+    resp["camera"] = online;
+    resp["card"] = camera.card;
+    resp["drive"] = camera.drive;
+    resp["fault"] = camera.error;
+    sendJsonResponseCallback(resp, replyChannel);
+  }
+
   void sendMotorRead(int motor) {
     if (!sendJsonResponseCallback) return;
     if (motor < 1 || motor > NUM_MOTORS) {
@@ -1298,6 +1316,9 @@ private:
 
     } else if (strcmp(cmd, "capabilities") == 0) {
       sendCapabilities();
+
+    } else if (strcmp(cmd, "amb82_link") == 0) {
+      sendAmb82Link();
 
     } else if (strcmp(cmd, "read") == 0) {
       sendMotorRead(doc["motor"] | 0);

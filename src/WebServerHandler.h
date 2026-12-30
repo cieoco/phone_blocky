@@ -556,35 +556,10 @@ public:
           r->getParam("adminPassword", true)->value() != CONFIG_ADMIN_PASSWORD) {
         r->send(403,"text/plain","管理密碼錯誤"); return;
       }
-#if I2C_SLAVE_MODE
-      if (cmdProcessor.networkSettingsError() || cmdProcessor.accessoryProgramState()) {
-        r->send(409,"text/plain","請先停止程式與任務並交還配件"); return;
-      }
-#endif
       String value = r->hasParam("on", true) ? r->getParam("on", true)->value() : "";
       if (value != "0" && value != "1") { r->send(400,"text/plain","on 需為 0 或 1"); return; }
-      if (value == "1") {
-#if !I2C_SLAVE_MODE
-        // 從機版已在上方一併檢查程式與配件狀態，這裡只補桌上版。
-        if (cmdProcessor.accessoryProgramState()) {
-          r->send(409,"text/plain","請先停止程式或解除待命"); return;
-        }
-#endif
-        String saved;
-        if (!ProgramStore::readForPinCheck(saved)) {
-          r->send(503,"text/plain","無法讀取板上存檔，設定未變更"); return;
-        }
-        if (saved.length()) {
-          DynamicJsonDocument doc(16384);
-          if (deserializeJson(doc, saved) || !doc["setup"].is<JsonArray>() || !doc["loop"].is<JsonArray>()) {
-            r->send(409,"text/plain","無法檢查板上存檔，請確認程式後重新儲存"); return;
-          }
-          if (CommandProcessor::usesAmb82UartPin(doc.as<JsonVariantConst>(), true)) {
-            r->send(409,"text/plain","板上程式占用 GPIO32 或 26，請修改積木並重新存檔後再啟用直連"); return;
-          }
-        }
-      }
-      if (!amb82direct::save(value == "1")) { r->send(500,"text/plain","儲存或讀回失敗"); return; }
+      int code = 200;
+      if (const char *error = saveAmb82Direct(value == "1", code)) { r->send(code,"text/plain",error); return; }
       r->send(200,"text/plain", value == "1" ?
               "已開啟，請重新上電；之後 GPIO32/26 專供 AMB82 使用" : "已關閉，請重新上電");
     });
@@ -1008,6 +983,56 @@ public:
                   staRetryBackoff / 1000);
     WiFi.begin(staSsid.c_str(), staPassword.c_str());
   }
+
+#if !COMPETITION_COMPETITOR
+  // 網頁與 USB 共用：檢查板上程式沒有占用相機腳位後才存檔，下次開機生效。成功回傳 nullptr。
+  const char *saveAmb82Direct(bool on, int &code) {
+    code = 409;
+#if I2C_SLAVE_MODE
+    if (cmdProcessor.networkSettingsError() || cmdProcessor.accessoryProgramState())
+      return "請先停止程式與任務並交還配件";
+#endif
+    if (on) {
+#if !I2C_SLAVE_MODE
+      // 從機版已在上方一併檢查程式與配件狀態，這裡只補桌上版。
+      if (cmdProcessor.accessoryProgramState()) return "請先停止程式或解除待命";
+#endif
+      String saved;
+      if (!ProgramStore::readForPinCheck(saved)) { code = 503; return "無法讀取板上存檔，設定未變更"; }
+      if (saved.length()) {
+        DynamicJsonDocument doc(16384);
+        if (deserializeJson(doc, saved) || !doc["setup"].is<JsonArray>() || !doc["loop"].is<JsonArray>())
+          return "無法檢查板上存檔，請確認程式後重新儲存";
+        if (CommandProcessor::usesAmb82UartPin(doc.as<JsonVariantConst>(), true))
+          return "板上程式占用 GPIO32 或 26，請修改積木並重新存檔後再啟用直連";
+      }
+    }
+    if (!amb82direct::save(on)) { code = 500; return "儲存或讀回失敗"; }
+    return nullptr;
+  }
+
+  // USB：{"cmd":"amb82_direct","on":true}。只由序列工作呼叫；和 USB 的 Wi-Fi 設定一樣，
+  // 能插線的人就能設定，不另外要求管理密碼。成功後自動重新開機。
+  bool usbAmb82Direct(const String &line) {
+    if (line.indexOf("\"amb82_direct\"") < 0) return false;
+    DynamicJsonDocument request(256);
+    if (deserializeJson(request, line) || strcmp(request["cmd"] | "", "amb82_direct") ||
+        !request["on"].is<bool>()) return false;
+    int code = 200;
+    const char *error = saveAmb82Direct(request["on"].as<bool>(), code);
+    DynamicJsonDocument reply(384);
+    reply["type"] = "amb82_direct";
+    reply["ok"] = !error;
+    if (error) reply["error"] = error;
+    else reply["stored"] = amb82direct::stored();
+    sendJsonResponse(reply, Comm::CH_SERIAL);
+    if (!error) {
+      Serial.flush();
+      scheduleRestart(100);
+    }
+    return true;
+  }
+#endif
 
 #if I2C_SLAVE_MODE
   // Only the USB serial task calls this handler. Ignore other serial commands.

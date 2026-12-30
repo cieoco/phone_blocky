@@ -127,6 +127,15 @@ inline bool recorder(driverelay::RecorderStatus &out) {
   return at && int32_t(millis() - at) < int32_t(kRecorderFreshMs);
 }
 
+// USB 燒錄測試工具用：送一筆「未駕駛、未錄影」的駕駛值。錄影程式收到後，回報的駕駛狀態會由
+// 0（無訊號）變成 1（未駕駛），藉此同時確認兩個方向的接線。不會讓馬達轉動，也不會開始錄影。
+inline void probe() {
+  static uint8_t sequence = 0;
+  uint8_t packet[1 + driverelay::kBytes] = {driverelay::kCommand, ++sequence, 0, 0, 0, 0, 0};
+  packet[driverelay::kBytes] = driverelay::crc8(packet + 1, driverelay::kBytes - 1);
+  queueDrive(packet, sizeof packet);
+}
+
 inline void rxTask(void *) {
   vision::Decoder decoder;
   driverelay::RecorderParser recorderParser;
