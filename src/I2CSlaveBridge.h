@@ -45,6 +45,7 @@
 #define CMD_HEARTBEAT 0x42
 
 // ── bench 專屬區塊 0x60-0x6F（本板自有，不寫回 motorControl）────────
+#include "TagMailbox.h"
 #define CMD_BENCH_SERVO 0x60     // [60][ch][deg i16 BE]
 #define CMD_BENCH_PWM 0x61       // [61][id][duty i16 BE]
 #define CMD_BENCH_GET_SERVO 0x62 // [62] -> [s1_deg][s2_deg]
@@ -587,6 +588,29 @@ private:
       break;
 
     // ── Blockly 對外功能（SDD §4）────────────────────────────────
+    case 0x6a: // v1 observation session and capability query
+      if (length != 7) { lastCmdUnknown_ = true; break; }
+      portENTER_CRITICAL(&tagInput::guard());
+      tagInput::mailbox().start(rxBuffer_ + 1);
+      portEXIT_CRITICAL(&tagInput::guard());
+      txBuffer_[0] = 1;
+      memcpy(txBuffer_ + 1, rxBuffer_ + 1, 6);
+      txLength_ = 7; txReady_ = true;
+      break;
+    case 0x6b: // read-only observation for the program, no actuator calls
+      if (length != 16) { lastCmdUnknown_ = true; break; }
+      portENTER_CRITICAL(&tagInput::guard());
+      {
+        auto &box = tagInput::mailbox();
+        box.accept(rxBuffer_ + 1, lastCommMs_);
+        txBuffer_[0] = box.active && box.seen ? 1 : 0;
+        memcpy(txBuffer_ + 1, box.session, 6);
+        txBuffer_[7] = box.snapshot.seq >> 8;
+        txBuffer_[8] = box.snapshot.seq;
+      }
+      portEXIT_CRITICAL(&tagInput::guard());
+      txLength_ = 9; txReady_ = true;
+      break;
     case CMD_FUNC_TABLE: // [64]
       handleFuncTable();
       break;
@@ -915,6 +939,10 @@ private:
     }
     switch (c.cmd) {
     case CMD_FUNC_SET:
+      // A transport retry of the last acknowledged write must not retrigger
+      // a student's edge-triggered action after the program consumes it.
+      if (c.sequence && lastReceipt_.load() == ((uint32_t(c.sequence) << 16) | 1u))
+        return;
       // 主迴圈落地：此時 Blockly 直譯器不會同時讀取，無競態。
       if (c.sequence && !proc_.accessoryProgramState() && !(stopCapable && c.value == 0)) {
         receipt(c.sequence, 3);

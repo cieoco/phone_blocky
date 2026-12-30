@@ -617,6 +617,18 @@ Blockly.Blocks['blockly_func_declare'] = {
   }
 };
 
+Blockly.Blocks['apriltag_read'] = {
+  init: function () {
+    this.appendDummyInput().appendField("本站 AprilTag").appendField(new Blockly.FieldDropdown([
+      ["觀測有效", "0"], ["站號", "1"], ["看見本站", "2"], ["姿態有效", "3"],
+      ["左右 mm", "4"], ["深度 mm", "5"], ["偏角 × 0.01°", "6"], ["辨識序號低位", "7"]
+    ]), "FIELD");
+    this.setOutput(true, null);
+    this.setColour(60);
+    this.setTooltip("從主控指定的本站觀測讀值。使用位置前先檢查姿態有效。");
+  }
+};
+
 Blockly.Blocks['blockly_func_get'] = {
   init: function () {
     this.appendDummyInput()

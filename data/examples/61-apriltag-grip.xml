@@ -1,0 +1,252 @@
+<xml xmlns="https://developers.google.com/blockly/xml">
+ <block type="arduino_setup" x="20" y="20">
+   <statement name="SETUP_BODY">
+   <block type="motor_stop">
+     <field name="MOTOR">1</field>
+     <next>
+     <block type="arduino_pinMode">
+       <field name="PIN">33</field>
+       <field name="MODE">INPUT_PULLUP</field>
+       <next>
+       <block type="blockly_func_declare">
+         <field name="IDX">0</field>
+         <field name="KIND">DIGITAL</field>
+         <field name="READABLE">FALSE</field>
+         <next>
+         <block type="blockly_func_declare">
+           <field name="IDX">1</field>
+           <field name="KIND">DIGITAL</field>
+           <field name="READABLE">TRUE</field>
+           <next>
+           <block type="blockly_func_set">
+             <field name="IDX">1</field>
+             <value name="VALUE">
+             <block type="math_number">
+               <field name="NUM">0</field>
+             </block>
+             </value>
+             <next>
+             <block type="variables_set">
+               <field name="VAR">夾取狀態</field>
+               <value name="VALUE">
+               <block type="math_number">
+                 <field name="NUM">3</field>
+               </block>
+               </value>
+             </block>
+             </next>
+           </block>
+           </next>
+         </block>
+         </next>
+       </block>
+       </next>
+     </block>
+     </next>
+   </block>
+   </statement>
+   <next>
+   <block type="arduino_loop">
+     <statement name="LOOP_BODY">
+     <block type="controls_if">
+       <value name="IF0">
+       <block type="logic_compare">
+         <field name="OP">EQ</field>
+         <value name="A">
+         <block type="blockly_func_get">
+           <field name="IDX">0</field>
+         </block>
+         </value>
+         <value name="B">
+         <block type="math_number">
+           <field name="NUM">0</field>
+         </block>
+         </value>
+       </block>
+       </value>
+       <statement name="DO0">
+       <block type="motor_stop">
+         <field name="MOTOR">1</field>
+         <next>
+         <block type="blockly_func_set">
+           <field name="IDX">1</field>
+           <value name="VALUE">
+           <block type="math_number">
+             <field name="NUM">0</field>
+           </block>
+           </value>
+           <next>
+           <block type="variables_set">
+             <field name="VAR">夾取狀態</field>
+             <value name="VALUE">
+             <block type="math_number">
+               <field name="NUM">0</field>
+             </block>
+             </value>
+           </block>
+           </next>
+         </block>
+         </next>
+       </block>
+       </statement>
+       <statement name="ELSE">
+       <block type="controls_if">
+         <value name="IF0">
+         <block type="logic_compare">
+           <field name="OP">EQ</field>
+           <value name="A">
+           <block type="variables_get">
+             <field name="VAR">夾取狀態</field>
+           </block>
+           </value>
+           <value name="B">
+           <block type="math_number">
+             <field name="NUM">0</field>
+           </block>
+           </value>
+         </block>
+         </value>
+         <statement name="DO0">
+         <block type="variables_set">
+           <field name="VAR">夾取開始ms</field>
+           <value name="VALUE">
+           <block type="arduino_millis">
+           </block>
+           </value>
+           <next>
+           <block type="variables_set">
+             <field name="VAR">夾取狀態</field>
+             <value name="VALUE">
+             <block type="math_number">
+               <field name="NUM">1</field>
+             </block>
+             </value>
+           </block>
+           </next>
+         </block>
+         </statement>
+         <next>
+         <block type="controls_if">
+           <value name="IF0">
+           <block type="logic_compare">
+             <field name="OP">EQ</field>
+             <value name="A">
+             <block type="variables_get">
+               <field name="VAR">夾取狀態</field>
+             </block>
+             </value>
+             <value name="B">
+             <block type="math_number">
+               <field name="NUM">1</field>
+             </block>
+             </value>
+           </block>
+           </value>
+           <statement name="DO0">
+           <block type="controls_if">
+             <value name="IF0">
+             <block type="logic_compare">
+               <field name="OP">EQ</field>
+               <value name="A">
+               <block type="arduino_digitalRead">
+                 <field name="PIN">33</field>
+               </block>
+               </value>
+               <value name="B">
+               <block type="math_number">
+                 <field name="NUM">0</field>
+               </block>
+               </value>
+             </block>
+             </value>
+             <statement name="DO0">
+             <block type="motor_stop">
+               <field name="MOTOR">1</field>
+               <next>
+               <block type="blockly_func_set">
+                 <field name="IDX">1</field>
+                 <value name="VALUE">
+                 <block type="math_number">
+                   <field name="NUM">1</field>
+                 </block>
+                 </value>
+                 <next>
+                 <block type="variables_set">
+                   <field name="VAR">夾取狀態</field>
+                   <value name="VALUE">
+                   <block type="math_number">
+                     <field name="NUM">2</field>
+                   </block>
+                   </value>
+                 </block>
+                 </next>
+               </block>
+               </next>
+             </block>
+             </statement>
+             <statement name="ELSE">
+             <block type="controls_if">
+               <value name="IF0">
+               <block type="logic_compare">
+                 <field name="OP">GTE</field>
+                 <value name="A">
+                 <block type="math_arithmetic">
+                   <field name="OP">MINUS</field>
+                   <value name="A">
+                   <block type="arduino_millis">
+                   </block>
+                   </value>
+                   <value name="B">
+                   <block type="variables_get">
+                     <field name="VAR">夾取開始ms</field>
+                   </block>
+                   </value>
+                 </block>
+                 </value>
+                 <value name="B">
+                 <block type="math_number">
+                   <field name="NUM">1500</field>
+                 </block>
+                 </value>
+               </block>
+               </value>
+               <statement name="DO0">
+               <block type="motor_stop">
+                 <field name="MOTOR">1</field>
+                 <next>
+                 <block type="variables_set">
+                   <field name="VAR">夾取狀態</field>
+                   <value name="VALUE">
+                   <block type="math_number">
+                     <field name="NUM">3</field>
+                   </block>
+                   </value>
+                 </block>
+                 </next>
+               </block>
+               </statement>
+               <statement name="ELSE">
+               <block type="motor_pwm">
+                 <field name="MOTOR">1</field>
+                 <field name="DIRECTION">FORWARD</field>
+                 <value name="PWM">
+                 <shadow type="math_number">
+                   <field name="NUM">25</field>
+                 </shadow>
+                 </value>
+               </block>
+               </statement>
+             </block>
+             </statement>
+           </block>
+           </statement>
+         </block>
+         </next>
+       </block>
+       </statement>
+     </block>
+     </statement>
+   </block>
+   </next>
+ </block>
+</xml>

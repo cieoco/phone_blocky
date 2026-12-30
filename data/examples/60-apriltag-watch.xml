@@ -1,0 +1,28 @@
+<xml xmlns="https://developers.google.com/blockly/xml">
+ <block type="arduino_setup" x="20" y="20">
+   <next>
+   <block type="arduino_loop">
+     <statement name="LOOP_BODY">
+     <block type="variables_set">
+       <field name="VAR">序號低位</field>
+       <value name="VALUE">
+       <block type="apriltag_read">
+         <field name="FIELD">7</field>
+       </block>
+       </value>
+       <next>
+       <block type="variables_set">
+         <field name="VAR">深度mm</field>
+         <value name="VALUE">
+         <block type="apriltag_read">
+           <field name="FIELD">5</field>
+         </block>
+         </value>
+       </block>
+       </next>
+     </block>
+     </statement>
+   </block>
+   </next>
+ </block>
+</xml>

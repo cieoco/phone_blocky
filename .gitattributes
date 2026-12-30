@@ -1,0 +1,2 @@
+# Keep generated Blockly XML at the byte size used by the LittleFS budget.
+data/examples/*.xml text eol=lf

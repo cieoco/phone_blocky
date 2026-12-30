@@ -273,6 +273,11 @@ for (const ex of manifest.examples) {
             return buildProgJson(parseWorkspaceToIR(ws), ws);
         })()
     `, context)));
+    if (ex.id === '61-apriltag-grip') require('./check_tag_grip.cjs')(prog, assert);
+    if (ex.id === '60-apriltag-watch') {
+        assert.deepEqual(prog.loop.map(c=>[c.command,c.value.command,c.value.field]),
+            [['variable_set','apriltag_read',7],['variable_set','apriltag_read',5]]);
+    }
     for (const servo of prog.setup.filter(c => c.cmd === 'servo')) {
         assert.equal(servo.deg, 90, `${file}: 舵機應從 90° 開始`);
     }

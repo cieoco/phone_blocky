@@ -1199,6 +1199,8 @@ function getTranslator(blockType) {
             return translateServoSet;
         case "blockly_func_declare":
             return translateBlocklyFuncDeclare;
+        case "apriltag_read":
+            return block => new MathFunctionNode("apriltag_read", {field: Number(block.getFieldValue("FIELD"))});
         case "blockly_func_get":
             return translateBlocklyFuncGet;
         case "blockly_func_set":

@@ -15,7 +15,7 @@ function inspectI2cProgram(value, state = {oled:false, tcs:false, upstream:false
   if (Array.isArray(value)) { value.forEach(v => inspectI2cProgram(v, state)); return state; }
   if ((value.command || '').startsWith('oled_')) state.oled = true;
   if ((value.command || '').startsWith('tcs34725_')) { state.tcs = true; if (value.command === 'tcs34725_rgb') state.rgb = true; if (value.command !== 'tcs34725_read') state.tcsExtended = true; }
-  if ((value.command || '').startsWith('blockly_func_') || (value.functions || []).length) state.upstream = true;
+  if (value.command === 'apriltag_read' || (value.command || '').startsWith('blockly_func_') || (value.functions || []).length) state.upstream = true;
   for (const key of ['pin','trigPin','echoPin']) if ([21,22].includes(Number(value[key]))) state.gpio = true;
   Object.values(value).forEach(v => inspectI2cProgram(v, state));
   return state;
@@ -25,7 +25,7 @@ function updateI2cWarnings() {
   const blocks = workspace.getAllBlocks(false);
   const enabled = b => !(b.isEnabled && !b.isEnabled()) && !(b.getInheritedDisabled && b.getInheritedDisabled());
   const peripherals = blocks.filter(b => enabled(b) && (b.type.startsWith('oled_') || b.type.startsWith('tcs34725_')));
-  const conflicts = blocks.filter(b => enabled(b) && (b.type.startsWith('blockly_func_') ||
+  const conflicts = blocks.filter(b => enabled(b) && (b.type === 'apriltag_read' || b.type.startsWith('blockly_func_') ||
     ['PIN','TRIG','ECHO'].some(k => [21,22].includes(Number(b.getFieldValue(k))))));
   for (const b of blocks) {
     let warning = null;

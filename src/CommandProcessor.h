@@ -1,5 +1,6 @@
 #ifndef COMMAND_PROCESSOR_H
 #define COMMAND_PROCESSOR_H
+#include "TagMailbox.h"
 
 #include <Arduino.h>
 #include <freertos/semphr.h>
@@ -2588,6 +2589,10 @@ public:
     } else if (strcmp(kind, "variable_get") == 0) {
       expr->kind = "variable_get";
       expr->variableName = obj["variableName"] | "";
+    } else if (strcmp(kind, "apriltag_read") == 0) {
+      if (!obj["field"].is<unsigned>() || obj["field"] > 7) return nullptr;
+      expr->kind = "apriltag_read";
+      expr->funcIdx = obj["field"].as<int>();
     } else if (strcmp(kind, "blockly_func_get") == 0) {
       expr->kind = "func_get";
       expr->funcIdx = parseIntOrString(obj["idx"], -1);
@@ -2709,7 +2714,7 @@ public:
   static bool downstreamResourceConflict(JsonVariantConst v) {
     if (v.is<JsonObjectConst>()) {
       const char *c = v["command"] | "";
-      if (strncmp(c, "blockly_func_", 13) == 0) return true;
+      if (!strcmp(c, "apriltag_read") || strncmp(c, "blockly_func_", 13) == 0) return true;
       if (v["functions"].is<JsonArrayConst>() && v["functions"].size()) return true;
       for (const char *key : {"pin", "trigPin", "echoPin"}) {
         if (!v[key].isNull()) {
@@ -3228,6 +3233,7 @@ public:
     if (!expr) return 0;
     if (expr->kind == "constant") return expr->value;
     if (expr->kind == "variable_get") return getRuntimeVariable(expr->variableName);
+    if (expr->kind == "apriltag_read") return loopTag.value(expr->funcIdx, millis());
     if (expr->kind == "func_get") {
       if (phased && expr->funcIdx >= 0 && expr->funcIdx < 8 &&
           (!externalFunctions_ || !externalFunctions_->hasValue(expr->funcIdx))) readUnsetAccessory = true;
@@ -3615,7 +3621,9 @@ public:
     publishPhase();
   }
 
+  tagInput::Snapshot loopTag;
   void executeLoopCommands() {
+    loopTag = tagInput::read();
     if (phased) {
       if (pendingProgram) return;
       const bool autonomous = lease.phase() == 1 && autoPending;
