@@ -257,7 +257,7 @@ TCS34725：`tcs34725_read` 數值積木，channel=`r/g/b/c`；0x29、24 ms、1 �
 `pid` / `apply_config`、`read_config`、`write_config`、`reset_config`、`set_wifi`、`set_name`、
 `subscribe`（10Hz telemetry）、`chart_buffer_start` / `chart_buffer_stop`（50Hz 擷取）。
 
-**PROG 程式（Blockly / AI 生成）：**
+**PROG 程式（Blockly）：**
 ```json
 {
   "mode": "PROG",

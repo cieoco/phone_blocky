@@ -35,7 +35,7 @@ fs.mkdirSync(out, {recursive:true});
         const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css','.json':'application/json'};
         await route.fulfill({body,contentType:types[path.extname(file)] || 'application/octet-stream'});
       });
-      for (const name of ['index','set','blockly','joy','ai','hardware_test','wiring','plotter','blockly_test']) {
+      for (const name of ['index','set','blockly','joy','hardware_test','wiring','plotter','blockly_test']) {
         for (const mode of ['unsupported','teaching','managed']) {
           state = mode === 'unsupported' ? null : {
             type:'competition_state', boot_id:'test', generation:1, epoch:1,
