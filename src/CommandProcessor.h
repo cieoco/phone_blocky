@@ -1298,6 +1298,9 @@ private:
         }
       } else {
         stopAllRuntime();
+        // 搖桿頁「緊急停止」帶 program:true：連積木程式一起停，否則 loop 的下一個
+        // 馬達指令會讓車子再動起來。沒有程式在跑時不影響舵機。
+        if (doc["program"] | false) requestProgramStop();
       }
       sendOk();
 

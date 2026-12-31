@@ -53,6 +53,18 @@ vm.runInContext('setServoValue(2, "90", true); sendMotorPwm(3, "-60");', c);
 assert.deepEqual(JSON.parse(JSON.stringify(c.commands)), [
     {cmd: 'servo', ch: 2, deg: 90}, {cmd: 'pwm', motor: 3, duty: -60},
 ]);
+// Emergency stop also ends a running Blockly program; a managed match keeps the referee's own stop.
+const estopSource = joy.slice(joy.indexOf('function emergencyStop('), joy.indexOf('// ---', joy.indexOf('function emergencyStop(')));
+for (const managed of [undefined, false, true]) {
+    let refereeStops = 0;
+    const e = vm.createContext({commands: [], estopActive: false,
+        window: managed === undefined ? {} : {CompetitionStudent: {state: {managed}, stop() { refereeStops++; }}},
+        document: {getElementById: () => null}, sendCommand(command) { e.commands.push(command); }});
+    vm.runInContext(estopSource + '\nemergencyStop();', e);
+    assert.equal(e.estopActive, true);
+    assert.equal(refereeStops, managed ? 1 : 0);
+    assert.deepEqual(JSON.parse(JSON.stringify(e.commands)), [managed ? {cmd: 'stop'} : {cmd: 'stop', program: true}]);
+}
 const hw = read('data/hardware_test.html');
 const sendStart = hw.indexOf('    function sendCommand(command)');
 const sent = [];

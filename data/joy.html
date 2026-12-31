@@ -841,7 +841,8 @@
 
 
 	function emergencyStop() {
-		if (window.CompetitionStudent && window.CompetitionStudent.state && window.CompetitionStudent.state.managed) {
+		var managed = !!(window.CompetitionStudent && window.CompetitionStudent.state && window.CompetitionStudent.state.managed);
+		if (managed) {
 			window.CompetitionStudent.stop();
 		}
 		estopActive = true;
@@ -853,7 +854,8 @@
 			var label = document.getElementById(id);
 			if (label) label.textContent = 0;
 		});
-		sendCommand({ "cmd": "stop" });
+		// 比賽中由裁判流程停車；其他時候連積木程式一起停，避免 loop 讓馬達再動。
+		sendCommand(managed ? { "cmd": "stop" } : { "cmd": "stop", "program": true });
 	}
 
 	// ----------------------------------------------------------------------------
