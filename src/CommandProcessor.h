@@ -379,6 +379,7 @@ private:
     portEXIT_CRITICAL(&phaseMux);
   }
   volatile bool pendingProgram = false;
+  bool pendingKeepServos = false;   // 搖桿頁緊急停止：停程式但舵機維持目前角度（progMutex 保護）
   uint32_t pendingRunId = 0;
   std::atomic<bool> phoneDriving{false}, phoneDriveHalt{false}, otherPageClosed{false}, setupRunning{false};
   std::atomic<uint8_t> programState{0}; // idle, running, armed for match
@@ -1299,8 +1300,8 @@ private:
       } else {
         stopAllRuntime();
         // 搖桿頁「緊急停止」帶 program:true：連積木程式一起停，否則 loop 的下一個
-        // 馬達指令會讓車子再動起來。沒有程式在跑時不影響舵機。
-        if (doc["program"] | false) requestProgramStop();
+        // 馬達指令會讓車子再動起來。舵機維持目前角度，夾爪不會鬆開。
+        if (doc["program"] | false) requestProgramStop(false, true);
       }
       sendOk();
 
@@ -1684,7 +1685,8 @@ public:
   // 清空程式）。不在此直接清向量——呼叫端可能正在程式執行中（programServiceHook）。
   // 沒有程式在跑、也沒有待套用的程式時不做事，避免舵機無故回 90°。
   // 對外功能表（pendingDeclarations）不動：停止程式不該讓主機看到功能表改版。
-  void requestProgramStop(bool phaseOnly = false) {
+  // keepServos：停程式但舵機不回 90°，維持最後設定的角度。
+  void requestProgramStop(bool phaseOnly = false, bool keepServos = false) {
     if (phaseOnly) {
       phaseCancelled = true;
       autoPending = false;
@@ -1702,6 +1704,7 @@ public:
       pendingProcedures.clear();
       pendingDeclarations.clear();
       pendingDeclarationsValid = false;
+      pendingKeepServos = keepServos;
       pendingDownstreamMode = downstreamMode; // STOP preserves bus ownership; no surprise reconnection
       pendingProgram = true;
     }
@@ -1812,6 +1815,8 @@ public:
     incomingDecls.swap(pendingDeclarations);
     haveDecls = pendingDeclarationsValid;
     incomingDownstream = pendingDownstreamMode;
+    const bool keepServos = pendingKeepServos;
+    pendingKeepServos = false;
     pendingDeclarationsValid = false;
     pendingProgram = false;
     if (progMutex) xSemaphoreGive(progMutex);
@@ -1868,7 +1873,7 @@ public:
     if (phased) {
       programState.store(2);
     } else if (setupCommands.empty() && loopCommands.empty()) {
-      resetActuators();                         // 空程式 = 停止程式：停所有致動器
+      resetActuators(keepServos);               // 空程式 = 停止程式：停所有致動器
     } else {
       setupRunning.store(true);
       executeSetupCommands();
@@ -2467,7 +2472,7 @@ public:
     sendTelemetryIfDue(now);
   }
 
-  void resetActuators()
+  void resetActuators(bool keepServos = false)
   {
     stopAllRuntime();
 #if COMPETITION_COMPETITOR
@@ -2476,7 +2481,7 @@ public:
       pwmMgr.disableOutputs();
     } else
 #endif
-    {
+    if (!keepServos) {
     servoDeg[1] = 90;
     servoDeg[2] = 90;
     servoCtrl.controlServo(1, servoDeg[1]);
@@ -2794,6 +2799,7 @@ public:
     pendingProcedures.swap(newProcedures);
     pendingDeclarations.swap(newDecls);
     pendingDeclarationsValid = haveDecls;
+    pendingKeepServos = false;
     // The UI STOP payload has no declarations and no commands: keep ownership.
     // An intentionally run empty workspace includes functions:[] and restores default.
     const bool stopOnly = !doc.containsKey("functions") &&
