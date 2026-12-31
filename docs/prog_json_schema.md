@@ -1,10 +1,10 @@
 # PROG JSON Schema (v1)
 
-> phone_blocky `mode:"PROG"` 程式片段的權威格式。AI relay 與 ai.html 都以此為準。
+> phone_blocky `mode:"PROG"` 程式片段的權威格式。Blockly 與韌體都以此為準。AI 生成頁面（ai.html、ai-relay）已於 2026-12-30 移除。
 
 ## Top-level
 
-### TCS34725 顏色感測器（Blockly 專用，AI 子集尚不產生）
+### TCS34725 顏色感測器
 
 RGB 分量：`{"command":"tcs34725_rgb","channel":"r"}`，接受 r/g/b。以同一筆樣本的總光量 C 換算分量 × 255 / C，四捨五入並限制 0–255。C 為 0 回 0，準備中或讀取失敗回 -1。
 
@@ -40,7 +40,7 @@ RGB 分量：`{"command":"tcs34725_rgb","channel":"r"}`，接受 r/g/b。以同�
 
 `{"cmd":"competition_stop"}`（或 `POST /api/competition/stop`）停止本車並回報裁判故障；原 Blockly 空程式停止由共用前端轉成此指令。一般放開搖桿仍送零值。終局停止不代表解除管制；裁判清場發出 RELEASE、收到學生回覆後，原 UI 才回到教學。見 [比賽操作](competition_setup.md) 與 [SDD](espnow_competition_sdd.md)。
 
-### OLED（Blockly 專用擴充；AI 子集尚不產生）
+### OLED
 
 適用 SSD1306 I2C 128×32（0.91 吋）。固定 SDA=21 / SCL=22，首次使用自動初始化，不需要初始化積木。
 
@@ -101,7 +101,7 @@ RGB 分量：`{"command":"tcs34725_rgb","channel":"r"}`，接受 r/g/b。以同�
 > 除了整數常數，也可以是數值表達式物件（`variable_get`、`math_arithmetic`、感測器讀值…），韌體在**執行到該指令時**求值。
 > 例：`{"cmd":"servo","ch":1,"deg":{"command":"math_arithmetic","operator":"MULTIPLY","left":{"command":"variable_get","variableName":"i"},"right":10}}`。
 > 表達式結果由韌體夾限：duty ±100、servo 0–180、delay 負值視為 0；`move_to/move_by` 的表達式需自行 ×100（Blockly 會自動包一層 ×100）。
-> Blockly 在插槽裡只放數字時仍輸出整數常數（並在前端檢查範圍），與舊格式相同。AI 子集只用常數。
+> Blockly 在插槽裡只放數字時仍輸出整數常數（並在前端檢查範圍），與舊格式相同。
 
 每個指令是一個物件,以 `cmd` 字串選擇類型,其他鍵依類型而定。
 
@@ -164,7 +164,6 @@ RGB 分量：`{"command":"tcs34725_rgb","channel":"r"}`，接受 r/g/b。以同�
 速度範圍依入口區分（保留既有韌體能力）：
 
 - Blockly 的 `motor_speed` 欄位提供正向整數 60..250 RPM；停止使用 stop 積木。
-- AI 頁面與 relay 子集接受整數 60..250 或 0；不生成負 RPM。
 - 底層直接 `cmd:"speed"` 接受帶正負號的浮點 RPM，沒有硬編碼的 60..250 範圍檢查；絕對值小於 0.01 視為停止。
 - 韌體 PROG 的 `cmd:"speed"` 以整數解析，保留負值與範圍外值的既有相容性；0 停止。不要把直接指令支援的小數精度套用到 PROG。
 - 「可接受的指令值」不代表馬達一定能達到該速度；實際可用範圍由馬達、供電與調校決定，待實機驗證。本輪不新增韌體限速或擴充 UI／AI 可選範圍。
@@ -235,7 +234,7 @@ RGB 分量：`{"command":"tcs34725_rgb","channel":"r"}`，接受 r/g/b。以同�
 | `encoderRead` | int | `read`：`deg` 角度（度，取整；相對 `zero` 的零點）／`ticks` 原始計數／`rpm` 量測轉速。**只有 M3/M4**，其他馬達回 0 |
 
 - 這些都是 **value-producing**：放在 `if.condition` 的左右、迴圈次數，或任何數值插槽裡
-- `encoderRead` 是 Blockly 專用（AI 子集不產生它），韌體端由 `readSensorValue()` 處理
+- `encoderRead` 韌體端由 `readSensorValue()` 處理
 
 ### `if` — 條件分支 (沿用 Blockly 形狀)
 
@@ -369,10 +368,10 @@ RGB 分量：`{"command":"tcs34725_rgb","channel":"r"}`，接受 r/g/b。以同�
 }
 ```
 
-## 持久化儲存 (NVS,Blockly 與 AI 共用)
+## 持久化儲存 (NVS)
 
 韌體用 [src/ProgramStore.h](../src/ProgramStore.h) 把目前的程式存到 ESP32 NVS,
-不論是從 Blockly 還是 ai.html 存的,都是同一份資料。NVS 不受
+同一時間只保存一份程式。NVS 不受
 `pio run --target uploadfs` 影響；LittleFS 僅用來存放網頁檔案。
 
 ### NVS 配置
@@ -388,7 +387,7 @@ RGB 分量：`{"command":"tcs34725_rgb","channel":"r"}`，接受 r/g/b。以同�
 |------|------|
 | `program/json` | PROG JSON,ESP32 執行用 (autorun 讀這個) |
 | `program/xml` | Blockly workspace XML,**只有從 Blockly 存才有** |
-| `program/meta` | `{source: "blockly"|"ai", has_xml: bool}` |
+| `program/meta` | `{source: "blockly", has_xml: bool}`；舊存檔的 source 可能是 `"ai"` |
 | `program/autorun` | 是否開機自動執行 |
 
 > 韌體首次啟動時，若偵測到舊版 LittleFS 的 `/program.*` 檔案，會自動搬移到 NVS。
@@ -414,7 +413,7 @@ POST `/api/program` 的 body 範例:
 ```
 
 - `json.mode` 必須是 `"PROG"`，setup/loop 必須是陣列，且通過韌體解析與 16KB JSON 容量檢查，否則回 400；檢查不執行任何指令
-- `xml` 是 optional,ai.html 不會附,Blockly 會附
+- `xml` 是 optional,Blockly 會附
 - `source` 是字串標籤,顯示「這份檔是誰存的」
 - 錯誤代碼：`bad_json`、`missing_json`、`mode_must_be_prog`、`program_too_large`（請求 > 64 KB 時 413）、
   `nvs_write_failed`、`program_persistence_verification_failed`，以及 PROG 解析錯誤（`nesting_too_deep` 等）
@@ -433,19 +432,6 @@ if (ProgramStore::isAutorun() && ProgramStore::exists()) {
 ```
 
 目前 `main.cpp` 啟動 WiFi/Web 後呼叫 autorun，沒有 PS4 任務／模式分支。舊 LittleFS 遷移只搬 JSON/XML/來源標籤，autorun 須透過目前 API 明確設定。
-
-## AI 子集驗證（relay 與 ai.html）
-
-1. `mode == "PROG"`，`setup` / `loop` 必須存在且為陣列。
-2. 動作用 `cmd`，條件／讀值用 `command`；同一物件不得同時帶兩者。
-3. 動作支援 `pwm`、`stop`、`servo`、`delay`、`speed`、`move_to`、`move_by`、`zero`。範圍如前表；定位 deg 限 signed 32-bit 整數。
-4. `if.condition` 必須是 `logic_compare`；左右為整數、`arduinoUltrasonic` 或 `legoButton`。`then` 必填，`else` 可省略。
-5. `{ "command":"legoButton", "pin":"4" }` 讀取 INPUT_PULLUP 的原始 0/1，按下的值由接線決定。超音波無回波為 999（當成很遠；2026-10-13 前為 -1）。
-6. 腳位接受 0..39 整數或只含 ASCII 數字的字串；這是格式範圍，不代表每個 GPIO 都可接外設，接線依 [腳位.md](腳位.md)。拒絕 `2junk`、空字串與布林值。
-7. 指令總數含 then/else，前端最多 64；relay 預設 64（環境變數 MAX_COMMANDS 可調整，配合前端時應維持 64）。
-8. 其餘多餘鍵忽略。布林與數字字串不可冒充動作的整數欄位。
-
-AI 子集不是整個 Blockly 語言。Blockly 比較的數字積木會輸出 `{command:"math_number",number:20}`，韌體可求值；AI 直接輸出常數 `20`。兩者在韌體中等價，但 Blockly 延伸程式不必通過 AI 子集驗證。
 
 ## Blockly 延伸與必要舊格式
 

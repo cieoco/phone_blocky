@@ -25,25 +25,14 @@ pio device monitor                              # 序列監視器（115200 baud�
 pio run --target upload && pio device monitor   # 燒錄 + 監視
 ```
 
-### AI 中繼服務（Python / ai-relay/，選用）
-
-```powershell
-cd ai-relay
-pip install -r requirements.txt
-cp .env.example .env  # 填入 Azure OpenAI 金鑰（.env 不進版控）
-uvicorn main:app --reload --port 8000
-```
-
 ### 根目錄 Python 工具
 
 ```powershell
 python usb.py       # Tkinter 互動式 USB 序列指令
 python usb_plot.py  # Tkinter + matplotlib 即時繪圖
-python inst.py      # Azure 語音辨識 → 序列指令（實驗用，需本機 config.py）
 ```
 
-`config.py` 只存放 `inst.py` 用的 Azure 金鑰（`KEY`、`END`），**已列入 `.gitignore`，不可再加回版控**；
-新環境請自行建立。任何金鑰、密碼一律不得寫進會被 commit 的檔案。
+`config.py` 仍列在 `.gitignore`：舊電腦上可能留有已停用的 Azure 金鑰，不可加回版控。任何金鑰、密碼一律不得寫進會被 commit 的檔案。
 
 ### 桌面調校工具（motor_tuner/，選用）
 
@@ -60,8 +49,8 @@ PC 端 PyQt6 單馬達調參工具（PID、自動估參、曲線圖），WiFi(WS
 全部離線執行，不需連板子：
 
 ```powershell
-.venv-check/Scripts/python -m unittest discover -s tests -v   # schema / prompt / 對齊測試
-node tests/check_frontend.cjs                                 # 前端（ai.html 等）邏輯
+.venv-check/Scripts/python -m unittest discover -s tests -v   # 硬體設定對齊測試
+node tests/check_frontend.cjs                                 # 前端積木翻譯邏輯
 node tests/check_realtime.cjs                                 # joy.html 即時指令契約
 node tests/check_examples.cjs                                 # data/examples/ 內建範例
 node tests/check_hardware_test.cjs                            # hardware_test.html 啟動/執行/確認流程
@@ -72,7 +61,6 @@ node tests/check_student_layout.cjs                           # 學生頁手機�
 node tests/check_timer_referee.cjs                            # 純計時裁判頁（需 Playwright 與 Chrome）
 ```
 
-- 改了 `ai-relay/prompts.py` 的 `SYSTEM_PROMPT` → 必須執行 `python tools/sync_ai_prompt.py`，把提示詞同步進 `data/ai.html`。
 - 改了韌體 → 至少 `pio run` 編譯通過。
 - 改了 `data/` 網頁 → 需 `uploadfs` 才會到板子上；更新 `blockly.html` 內 script 的 `?v=` 版本字串以避免手機快取。
 - 改了 `data/examples/` → 必須執行 `node tests/check_examples.cjs`（範例是手寫 XML，這是唯一不用上板子就能驗的關卡）。
@@ -119,7 +107,6 @@ joy.html + joy.js     ← 即時觸控搖桿 → cmd JSON（含角度模式）
 hardware_test.html    ← 13 項硬體檢測（馬達/編碼器/舵機/感測器/數位-PWM 輸出/
                         編碼器手轉/I2C 從機/AMB82 相機）。詳細區預設收合、底部執行列可中止；
                         項目清單由 TEST_ITEMS 表驅動（報告也從它推導）
-ai.html               ← AI 自然語言 → PROG（瀏覽器直接呼叫 Azure；ai-relay/ 為選用獨立服務）
 set.html              ← WiFi 設定、PID 與編碼器/減速比/保持參數
 plotter.html          ← 即時資料繪圖
 wiring.html           ← 接線圖與腳位對照
@@ -190,7 +177,6 @@ examples/             ← 內建範例程式（唯讀）：index.json 清單 + �
 頂層 loop 每圈完成後間隔約 10 ms 再整圈執行，容器同步執行；競賽學生車由 `ControlTiming::LoopCadence` 對齊此節奏。`delay` 與每圈迴圈經 `programYield()` 讓出 CPU 並維持 10ms 控制節拍（含 I2C 從機的主機命令落地與看門狗，見 `setProgramServiceHook`），新程式到達時全部跳出。
 `updateAngleControl()` 所有入口共用 `ControlTiming::takeStep`：距上次不足 10ms 不更新，10–100ms 使用實際時間差；超過 100ms 則重設時間基準並跳過該步，避免把閒置期間計入 PID／斜坡。不得把同毫秒呼叫補成 0.01 秒。時間、閒置恢復與環回測試隨 `bash tools/check_competition_core.sh` 執行。
 **不要在 `programYield()` 裡呼叫 WebSocket 逾時檢查**：Blockly 頁沒有心跳，會提早停掉正常的延遲動作。
-AI 子集（`prompts.py` / `schema.py` / `ai.html`）目前不產生迴圈。
 
 其餘積木：`arduino_setup/loop`、`arduino_delay`、`logic_*`（含 `logic_operation` 且／或）、
 `math_*`（`math_arithmetic` 含 MODULO、`math_abs`、`math_random_int`→`math_random`、`math_constrain`、`math_map`，整數運算）、
@@ -242,13 +228,13 @@ OLED：SSD1306 I2C 128×32（0.91 吋），SDA21 / SCL22，0x3C 或 0x3D。
 `oled_text` / `oled_value` / `oled_clear` 自動初始化，僅支援每行 21 個 ASCII 字元、共 4 行。
 與對上 I2C／`blockly_func_*` 互斥，前端警告與韌體 `parseProgramDoc` 皆檢查。
 角色切換只在主迴圈 `applyPendingProgramIfAny`，由 `I2CSlaveBridge::setSuspended` 停用 callbacks／佇列／看門狗；勿從 WS callback 切換 Wire。
-停止程式保留角色；新程式依 OLED／TCS34725 用途選擇角色。AI 子集尚不產生 OLED 指令。
+停止程式保留角色；新程式依 OLED／TCS34725 用途選擇角色。
 
 TCS34725：`tcs34725_read` 數值積木，channel=`r/g/b/c`；0x29、24 ms、1 倍增益。
 與 OLED 共用 SDA21/SCL22，統一由 `PeripheralI2cBus` 啟閉 Wire，驅動不可自行 end／重啟共用匯流排。
 對下角色由 OLED 或 TCS 值表達式自動選擇，與對外功能及 21/22 GPIO 互斥。
 `Tcs34725Sensor` 非阻塞初始化，24 ms RGBC 快取，準備中／失敗回 -1；通訊失敗500 ms後重試。
-AI 子集尚不產生 TCS 指令。`tools/examples_src/` 是範例來源，以 `node tools/gen_examples.cjs` 生成 XML。
+`tools/examples_src/` 是範例來源，以 `node tools/gen_examples.cjs` 生成 XML。
 
 ---
 
@@ -280,8 +266,7 @@ AI 子集尚不產生 TCS 指令。`tools/examples_src/` 是範例來源，以 `
 }
 ```
 
-**三處必須保持一致**：Blockly（`appBlock.js` / `appIr.js`）、AI relay（`ai-relay/prompts.py`、`ai-relay/schema.py`）、
-`data/ai.html` 內嵌的 `SYSTEM_PROMPT`（由 `tools/sync_ai_prompt.py` 產生，勿手改）。
+Blockly（`appBlock.js` / `appIr.js`）產生的格式必須和韌體解析一致。
 `if` 指令與感測器讀取格式尤其容易分歧。
 
 ---
@@ -290,11 +275,11 @@ AI 子集尚不產生 TCS 指令。`tools/examples_src/` 是範例來源，以 `
 
 - **PWM 單位（`duty` 欄位）**：JSON 指令用 ±100 簽號制，正值前進，負值後退；`pwmSigned()` 內部再映射至 AFMotor 的 0–255 硬體訊號。
 - **角度單位**：度（°），`TICKS_PER_DEGREE = 2.0`（輸出軸 360 PPR × 2X ÷ 360；PPR 已含減速比，不再乘 48）。程式中請用執行期 `ticksPerDegree()`，因減速比/編碼器參數可由 set.html 修改。
-- **馬達速度**：RPM；Blockly 提供正向 60–250，AI 子集另允許 0 停止。底層 direct 指令保留帶符號浮點 RPM，PROG 以整數解析，兩者未硬性限制 60–250；詳見 schema 的 speed 一節。
+- **馬達速度**：RPM；Blockly 提供正向 60–250。底層 direct 指令保留帶符號浮點 RPM，PROG 以整數解析，兩者未硬性限制 60–250；詳見 schema 的 speed 一節。
 - **PID 預設**：速度環 Kp=2.0, Ki=0.0, Kd=0.1；位置環 Kp=1.0, Ki=0.0, Kd=0.05；可由 set.html、motor_tuner 或 WebSocket API 調整。
 - **舊格式相容**：`CommandTranslator` 自動轉換，新功能一律使用新格式。
 - **硬體設定單一真相**：`include/config.h`（腳位/常數）和 `data/hw_config.json`（前端元資料）需同步。
-- **機密**：不得 commit 金鑰；Azure 金鑰在 `ai-relay/.env`（relay）或使用者瀏覽器 localStorage（ai.html）。
+- **機密**：不得 commit 金鑰。
 
 ---
 
@@ -328,8 +313,6 @@ AI 子集尚不產生 TCS 指令。`tools/examples_src/` 是範例來源，以 `
 | 角度保持（M3/M4 伺服式 hold）作法 | [docs/角度保持.md](docs/角度保持.md) |
 | 內建範例程式（含新增步驟） | [docs/範例程式.md](docs/範例程式.md) |
 | Blockly 積木定義 | [data/appBlock.js](data/appBlock.js) |
-| AI 提示詞 / 驗證 schema | [ai-relay/prompts.py](ai-relay/prompts.py)、[ai-relay/schema.py](ai-relay/schema.py) |
-| 提示詞同步工具 | [tools/sync_ai_prompt.py](tools/sync_ai_prompt.py) |
 | 5 階段重構計畫 | [docs/重新規畫計畫_2026-05-21.md](docs/重新規畫計畫_2026-05-21.md) |
 | 收尾對齊清單 | [docs/收尾對齊清單.md](docs/收尾對齊清單.md) |
 | 更新紀錄 | [docs/更新紀錄.md](docs/更新紀錄.md) |

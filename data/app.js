@@ -257,7 +257,7 @@ function initMobileShell() {
   }
 
   // 把最新一條訊息鏡像到收起來的那一行。用 MutationObserver 而不是去改
-  // appendSensorOutput：那個函式有自己的去重與上限邏輯（而且 ai.html 之外
+  // appendSensorOutput：那個函式有自己的去重與上限邏輯（而且這裡之外
   // 還有別處在用它的輸出格式），從外面觀察比插手它的內部省事也安全。
   if (panel && latest && typeof MutationObserver !== 'undefined') {
     const mirror = () => {
@@ -283,11 +283,11 @@ function fitProgramToScreen() {
   workspace.zoomToFit();   // 內部已經會 scrollCenter()，不必再呼叫一次
 }
 
-// 開機自動執行開關。與 ai.html 共用 /api/program/autorun 端點，兩頁狀態一致。
+// 開機自動執行開關，使用 /api/program/autorun 端點。
 //
 // 這個開關對 I2C 從機模式特別要緊：主端遙控介面按鈕能不能在斷電重開後繼續
 // 驅動模組，就取決於它 —— 關著的話開機不會執行程式，主端設定的功能值沒有人
-// 消費，按鈕看起來全部失效。原本它只在 ai.html，學生在這頁存完檔很容易漏掉。
+// 消費，按鈕看起來全部失效。所以開關放在存檔按鈕旁邊，學生才不會漏掉。
 async function setAutorun(on) {
   const toggle = document.getElementById('autorunToggle');
   try {
@@ -640,7 +640,7 @@ function runBlocklyCode() {
 }
 
 // ============================================================================
-// 程式存檔 — 統一存到 ESP32 NVS,與 ai.html 共用同一份；不受 uploadfs 影響
+// 程式存檔 — 統一存到 ESP32 NVS；不受 uploadfs 影響
 // 端點: GET/POST/DELETE /api/program  (見 src/ProgramStore.h)
 // ============================================================================
 
@@ -737,8 +737,8 @@ async function openFile() {
       const src = data.meta?.source || 'unknown';
       appendSensorOutput(`📂 已從 ESP32 開啟 (來源: ${src})`);
     } else {
-      // 只有 JSON,沒 XML — 可能是 ai.html 存的,Blockly 無法視覺還原
-      appendSensorOutput("⚠️ ESP32 上的存檔由 AI 產生,Blockly 無法還原視覺積木");
+      // 只有 JSON,沒 XML — 例如已移除的 AI 頁面以前存的程式,Blockly 無法視覺還原
+      appendSensorOutput("⚠️ ESP32 上的存檔沒有積木資料，無法還原成積木");
     }
   } catch (e) {
     appendSensorOutput(`❌ 從 ESP32 開啟失敗: ${describeLoadError(e)}`);
