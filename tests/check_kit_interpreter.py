@@ -78,9 +78,10 @@ struct Interpreter {
     return v;
   }
   int readBlocklyValue(const BlocklyCommand &cmd) { return cmd.value; }
-  void requestProgramStop(bool phaseOnly) {
+  bool requestProgramStop(bool phaseOnly) {
 ''' + between('    if (phaseOnly) {','    if (progMutex)') + r'''
     assert(false);
+    return false;
   }
 ''' + '\n'.join(method(d) for d in [
     'void publishPhase()', 'bool hostPhaseOwnsOutputs()', 'bool copyPhasePage(',

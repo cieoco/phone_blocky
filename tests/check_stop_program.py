@@ -6,12 +6,14 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 src = (root / 'src/CommandProcessor.h').read_text(encoding='utf8').replace('\r\n', '\n')
-start = src.index('  void requestProgramStop(')
+start = src.index('  bool requestProgramStop(')
 request = src[start:start + re.search(r'^  }$', src[start:], re.M).end()]
 start = src.index('  void resetActuators(')
 reset = src[start:start + re.search(r'^  }$', src[start:], re.M).end()]
 start = src.index('strcmp(cmd, "stop") == 0) {', src.index('void executeDirectCommand(')) + len('strcmp(cmd, "stop") == 0) {')
 branch = src[start:src.index('} else if (strcmp(cmd, "servo")', start)]
+
+controller = re.sub(r'^#include.*$', '', (root / 'src/ServoController.h').read_text(encoding='utf8').replace('\r\n', '\n'), flags=re.M)
 
 code = r'''
 #include <atomic>
@@ -24,6 +26,19 @@ code = r'''
 #define xSemaphoreTake(a, b) (void)0
 #define xSemaphoreGive(a) (void)0
 #define NUM_MOTORS 4
+struct { void println(const char *) {} } Serial;
+struct ESP32PWM { static void allocateTimer(int) {} };
+namespace CompetitionGate { bool allowed() { return true; } bool managed() { return false; } }
+struct Servo {
+  static inline std::string log;   // Order of attach (a), write (degrees) and detach (d).
+  bool on=false;
+  void setPeriodHertz(int) {}
+  bool attached() { return on; }
+  void attach(int, int, int) { on=true; log+="a "; }
+  void detach() { on=false; log+="d "; }
+  void write(int v) { log+=std::to_string(v)+" "; }
+};
+''' + controller + r'''
 struct Value { int v; int operator|(int d) const { return v < 0 ? d : v; } bool operator|(bool d) const { return v < 0 ? d : v != 0; } };
 struct Doc {
   std::map<std::string, int> f;
@@ -32,7 +47,7 @@ struct Doc {
 };
 struct Processor {
   bool progMutex=false, phaseCancelled=false, autoPending=false, phased=false, pendingPhased=false;
-  bool pendingProgram=false, pendingKeepServos=false, pendingDeclarationsValid=false, pendingDownstreamMode=false, downstreamMode=true;
+  bool pendingProgram=false, pendingReleaseServos=false, pendingDeclarationsValid=false, pendingDownstreamMode=false, downstreamMode=true;
   int axes[3]{}, pendingRunId=0, allStops=0, motorStops=0;
   std::atomic<bool> phoneDriveHalt{false};
   std::vector<int> setupCommands, loopCommands, pendingSetupCommands, pendingLoopCommands, pendingProcedures, pendingDeclarations;
@@ -40,20 +55,22 @@ struct Processor {
   void stopMotorRuntime(int) { ++motorStops; }
   void sendOk() {}
   int servoDeg[3]{0,47,138};
-  struct { int writes=0; void controlServo(int, int) { ++writes; } } servoCtrl;
+  struct { int writes=0, releases=0; void disableOutputs() { ++releases; } void controlServo(int, int) { ++writes; } } servoCtrl;
   std::vector<int> procedures;
-  struct { void println(const char *) {} } Serial;
 ''' + request + '\n' + reset + '\n  void stop(const Doc &doc) {' + branch + r'''}
 };
 int main() {
-  { Processor p; p.loopCommands={1}; p.stop({}); assert(p.allStops==1 && !p.pendingProgram); }
+  { ServoController s(1,2); s.initServo(); Servo::log.clear();
+    s.controlServo(1,47); s.disableOutputs(); s.disableOutputs(); s.controlServo(1,60); s.controlServo(3,10);
+    assert(Servo::log=="47 d d a 60 "); }   // Released once per servo; the next angle re-enables only that servo.
+  { Processor p; p.loopCommands={1}; p.stop({}); assert(p.servoCtrl.releases==0 && p.allStops==1 && !p.pendingProgram); }
   { Processor p; p.loopCommands={1}; p.pendingLoopCommands={2}; p.stop({{{"program",1}}});
     assert(p.allStops==1 && p.pendingProgram && p.pendingLoopCommands.empty() && p.pendingDownstreamMode);
-    assert(p.pendingKeepServos); p.resetActuators(p.pendingKeepServos);   // Emergency stop: gripper keeps its angle.
-    assert(p.servoCtrl.writes==0 && p.servoDeg[1]==47 && p.servoDeg[2]==138 && p.loopCommands.empty()); }
-  { Processor p; p.loopCommands={1}; p.requestProgramStop(); assert(p.pendingProgram && !p.pendingKeepServos);
-    p.resetActuators(p.pendingKeepServos); assert(p.servoCtrl.writes==2 && p.servoDeg[1]==90); }   // Other stops: unchanged.
-  { Processor p; p.stop({{{"program",1}}}); assert(p.allStops==1 && !p.pendingProgram); } // Idle: servos stay put.
+    assert(p.pendingReleaseServos); p.resetActuators(p.pendingReleaseServos);   // Emergency stop: servos go limp, never to 90.
+    assert(p.servoCtrl.writes==0 && p.servoCtrl.releases==1 && p.servoDeg[1]==47 && p.servoDeg[2]==138 && p.loopCommands.empty()); }
+  { Processor p; p.loopCommands={1}; p.requestProgramStop(); assert(p.pendingProgram && !p.pendingReleaseServos);
+    p.resetActuators(p.pendingReleaseServos); assert(p.servoCtrl.writes==2 && p.servoDeg[1]==90); }   // Other stops: unchanged.
+  { Processor p; p.stop({{{"program",1}}}); assert(p.allStops==1 && !p.pendingProgram && p.servoCtrl.releases==1 && p.servoCtrl.writes==0); } // Idle: released at once.
   { Processor p; p.loopCommands={1}; p.stop({{{"motor",3},{"program",1}}}); assert(p.motorStops==1 && !p.pendingProgram); }
 }
 '''

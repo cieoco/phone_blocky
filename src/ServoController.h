@@ -38,22 +38,20 @@ public:
   void controlServo(int servoNumber, int angle)
   {
     if (!CompetitionGate::allowed()) return;
-#if COMPETITION_COMPETITOR
+    // 停止輸出後（disableOutputs）下一次角度指令會重新啟用。
     Servo* target = servoNumber == 1 ? &servo1 : servoNumber == 2 ? &servo2 : nullptr;
-    if (!target) return;
+    if (!target) {
+      Serial.println("Invalid servo number");
+      return;
+    }
     if (!target->attached()) {
       target->setPeriodHertz(50);
       target->attach(servoNumber == 1 ? servo1Pin : servo2Pin, 500, 2500);
     }
-#endif
-    if (servoNumber == 1)
-      servo1.write(angle);
-    else if (servoNumber == 2)
-      servo2.write(angle);
-    else
-      Serial.println("Invalid servo number");
+    target->write(angle);
   }
 
+  // 停止控制訊號：一般類比舵機會放鬆，如同斷電（電源本身仍在）。
   void disableOutputs() {
     if (servo1.attached()) servo1.detach();
     if (servo2.attached()) servo2.detach();
