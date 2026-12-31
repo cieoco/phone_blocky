@@ -34,4 +34,6 @@ const settings = wait => [
 const entries = panel => panel.map((p, i) => d.block('blockly_directory_entry', {
   IDX: String(i), ID: String(p.id), ROLE: p.kind === 'lamp' ? '1' : '2', NAME: p.name,
   KIND: p.type & 1 ? 'ANALOG' : 'DIGITAL', UNIT: String(p.type >> 4)}));
-module.exports = {v, ifElse, person, halt, turn, driveProc, approachProc, settings, entries};
+// Beside the long loop, so the stacks do not cover each other.
+const beside = procs => procs.map((p, i) => ({...p, pos: ` x="1100" y="${[20, 180, 1020][i]}"`}));
+module.exports = {beside, v, ifElse, person, halt, turn, driveProc, approachProc, settings, entries};

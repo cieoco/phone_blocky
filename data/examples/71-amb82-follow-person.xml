@@ -479,7 +479,7 @@
 </block>
 </next>
 </block>
-<block type="procedures_defnoreturn" x="20" y="300">
+<block type="procedures_defnoreturn" x="1100" y="20">
 <mutation><arg name="左"></arg><arg name="右"></arg></mutation>
 <field name="NAME">開車</field>
 <statement name="STACK">
@@ -506,7 +506,7 @@
 </block>
 </statement>
 </block>
-<block type="procedures_defnoreturn" x="20" y="500">
+<block type="procedures_defnoreturn" x="1100" y="180">
 <field name="NAME">走向目標</field>
 <statement name="STACK">
 <block type="controls_if">
@@ -762,7 +762,7 @@
 </block>
 </statement>
 </block>
-<block type="procedures_defnoreturn" x="20" y="700">
+<block type="procedures_defnoreturn" x="1100" y="1020">
 <field name="NAME">量大小</field>
 <statement name="STACK">
 <block type="controls_if">

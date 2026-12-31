@@ -24,5 +24,5 @@ module.exports = {
     d.ifThen(d.lte(f.v('距離'), 500), [d.setVar('前進', 0)]),
     f.ifElse(d.and(d.eq(d.funcGet(2), 1), d.gt(f.v('距離'), 0)), [d.callProc('走向目標')], f.halt(30))
   ],
-  extra: [f.driveProc, f.approachProc()]
+  extra: f.beside([f.driveProc, f.approachProc()])
 };

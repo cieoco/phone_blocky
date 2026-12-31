@@ -12,5 +12,5 @@ module.exports = {
     d.setVar('偏', d.sub(f.v('X'), 50)),
     d.note('看不到人時 X 是 -1。人在 40 到 60 之間算對準', f.ifElse(d.gte(f.v('X'), 0), [f.turn()], f.halt(30)))
   ],
-  extra: [f.driveProc]
+  extra: f.beside([f.driveProc])
 };

@@ -35,7 +35,7 @@ module.exports = {
       ], [d.setVar('前進', 0), ...f.halt(30)])
     ])
   ],
-  extra: [f.driveProc, f.approachProc(), d.defProc('量大小', [
+  extra: f.beside([f.driveProc, f.approachProc(), d.defProc('量大小', [
     f.ifElse(d.eq(f.v('用寬度'), 1), [d.setVar('大小', f.person('objW'))], [d.setVar('大小', f.person('objH'))])
-  ])]
+  ])])
 };
