@@ -379,7 +379,7 @@ private:
     portEXIT_CRITICAL(&phaseMux);
   }
   volatile bool pendingProgram = false;
-  bool pendingReleaseServos = false; // 搖桿頁緊急停止：停程式並放鬆舵機，不回 90°（progMutex 保護）
+  bool pendingReleaseServos = false; // 搖桿頁緊急停止／積木頁停止：停程式並放鬆舵機，不回 90°（progMutex 保護）
   uint32_t pendingRunId = 0;
   std::atomic<bool> phoneDriving{false}, phoneDriveHalt{false}, otherPageClosed{false}, setupRunning{false};
   std::atomic<uint8_t> programState{0}; // idle, running, armed for match
@@ -2804,11 +2804,11 @@ public:
     pendingProcedures.swap(newProcedures);
     pendingDeclarations.swap(newDecls);
     pendingDeclarationsValid = haveDecls;
-    pendingReleaseServos = false;
     // The UI STOP payload has no declarations and no commands: keep ownership.
     // An intentionally run empty workspace includes functions:[] and restores default.
     const bool stopOnly = !doc.containsKey("functions") &&
         doc["setup"].size() == 0 && doc["loop"].size() == 0 && doc["procedures"].size() == 0;
+    pendingReleaseServos = stopOnly;   // 積木頁「停止」：舵機放鬆，不回 90°
     pendingDownstreamMode = stopOnly ? downstreamMode : programUsesDownstreamI2c(doc.as<JsonVariantConst>());
     pendingProgram = true;
     if (progMutex) xSemaphoreGive(progMutex);

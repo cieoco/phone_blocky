@@ -11,6 +11,8 @@ request = src[start:start + re.search(r'^  }$', src[start:], re.M).end()]
 start = src.index('  void resetActuators(')
 reset = src[start:start + re.search(r'^  }$', src[start:], re.M).end()]
 start = src.index('strcmp(cmd, "stop") == 0) {', src.index('void executeDirectCommand(')) + len('strcmp(cmd, "stop") == 0) {')
+stage = src[src.index('    const bool stopOnly = !doc.containsKey("functions")'):]
+stage = stage[:stage.index('    pendingDownstreamMode')]
 branch = src[start:src.index('} else if (strcmp(cmd, "servo")', start)]
 
 controller = re.sub(r'^#include.*$', '', (root / 'src/ServoController.h').read_text(encoding='utf8').replace('\r\n', '\n'), flags=re.M)
@@ -45,6 +47,12 @@ struct Doc {
   bool containsKey(const char *k) const { return f.count(k); }
   Value operator[](const char *k) const { auto i = f.find(k); return {i == f.end() ? -1 : i->second}; }
 };
+struct Program {   // Array sizes only; -1 means the key is absent.
+  int setup, loop, functions;
+  struct Array { int n; size_t size() const { return n; } };
+  bool containsKey(const char *) const { return functions >= 0; }
+  Array operator[](const char *k) const { return {!strcmp(k, "setup") ? setup : !strcmp(k, "loop") ? loop : 0}; }
+};
 struct Processor {
   bool progMutex=false, phaseCancelled=false, autoPending=false, phased=false, pendingPhased=false;
   bool pendingProgram=false, pendingReleaseServos=false, pendingDeclarationsValid=false, pendingDownstreamMode=false, downstreamMode=true;
@@ -57,7 +65,7 @@ struct Processor {
   int servoDeg[3]{0,47,138};
   struct { int writes=0, releases=0; void disableOutputs() { ++releases; } void controlServo(int, int) { ++writes; } } servoCtrl;
   std::vector<int> procedures;
-''' + request + '\n' + reset + '\n  void stop(const Doc &doc) {' + branch + r'''}
+''' + request + '\n' + reset + '\n  void stop(const Doc &doc) {' + branch + '}\n  void stage(const Program &doc) {\n' + stage + r'''}
 };
 int main() {
   { ServoController s(1,2); s.initServo(); Servo::log.clear();
@@ -70,6 +78,9 @@ int main() {
     assert(p.servoCtrl.writes==0 && p.servoCtrl.releases==1 && p.servoDeg[1]==47 && p.servoDeg[2]==138 && p.loopCommands.empty()); }
   { Processor p; p.loopCommands={1}; p.requestProgramStop(); assert(p.pendingProgram && !p.pendingReleaseServos);
     p.resetActuators(p.pendingReleaseServos); assert(p.servoCtrl.writes==2 && p.servoDeg[1]==90); }   // Other stops: unchanged.
+  { Processor p; p.stage({0,0,-1}); assert(p.pendingReleaseServos);     // Blockly STOP button.
+    p.stage({0,0,0}); assert(!p.pendingReleaseServos);                   // Empty workspace run on purpose.
+    p.pendingReleaseServos=true; p.stage({1,0,-1}); assert(!p.pendingReleaseServos); }
   { Processor p; p.stop({{{"program",1}}}); assert(p.allStops==1 && !p.pendingProgram && p.servoCtrl.releases==1 && p.servoCtrl.writes==0); } // Idle: released at once.
   { Processor p; p.loopCommands={1}; p.stop({{{"motor",3},{"program",1}}}); assert(p.motorStops==1 && !p.pendingProgram); }
 }
