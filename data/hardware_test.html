@@ -2503,7 +2503,8 @@
     function amb82Value(s) {
       if (s.mode === 'color') return `角度 ${(s.bearing10 / 10).toFixed(1)}°，約 ${(s.mm / 10).toFixed(0)} 公分`;
       if (s.mode === 'apriltag') return `標籤 ID ${s.id}`;
-      return `${AMB82_LABELS[s.class] || '類別 ' + s.class}，信心 ${s.score}%`;
+      return `${AMB82_LABELS[s.class] || '類別 ' + s.class}，信心 ${s.score}%，` +
+        (s.height >= 0 ? `框寬 ${s.width}%、高 ${s.height}%` : '沒有框的寬高（相機程式較舊）');
     }
 
     function startAmb82Test() {

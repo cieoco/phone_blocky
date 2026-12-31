@@ -1104,7 +1104,7 @@ function getTranslator(blockType) {
                 const field = block.getFieldValue('FIELD');
                 const value = block.getFieldValue('CLASS');
                 const classId = Number(value);
-                if (!['objFresh','objCount','objFound','objClass','objScore','objX','objY'].includes(field) ||
+                if (!['objFresh','objCount','objFound','objClass','objScore','objX','objY','objW','objH'].includes(field) ||
                     !/^(?:-1|[0-9]|[1-7][0-9])$/.test(value)) throw new Error('未知的 AMB82 物件欄位或類別');
                 return {toJson: () => ({command:'amb82_vision', field, classId})};
             };

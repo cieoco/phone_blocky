@@ -224,6 +224,105 @@ for (const ex of manifest.examples) {
     assert.ok(ex.desc.length <= 120, `範例 ${ex.id} 的 desc 太長（抽屜裡顯示不完）`);
 }
 
+// 69-71: run the generated program against a fake camera and record the wheels (forward = positive).
+function checkFollowing(id, prog) {
+    const none = {found:0, bearing10:0, distanceMm:-1, objFound:0, objX:-1, objY:-1, objW:-1, objH:-1};
+    const procs = Object.fromEntries(prog.procedures.map(p => [p.name, p]));
+    const start = () => {
+        const b = {cam:{...none}, func:Array(8).fill(0), vars:{}, wheels:[0,0], log:[]};
+        const num = e => typeof e === 'number' ? e : val(e);
+        const val = e => {
+            const bin = () => [num(e.left), num(e.right)];
+            switch (e.command) {
+                case 'math_number': return Number(e.number);
+                case 'variable_get': return b.vars[e.variableName] ?? 0;
+                case 'blockly_func_get': return b.func[e.idx];
+                case 'math_constrain': return Math.min(Math.max(num(e.value), num(e.low)), num(e.high));
+                case 'math_abs': return Math.abs(num(e.value));
+                case 'amb82_vision':
+                    assert.ok(e.field in none && (!e.field.startsWith('obj') || e.classId === 0), e.field);
+                    return b.cam[e.field];
+                case 'math_arithmetic': { const [l,r] = bin(); return {ADD:l+r, MINUS:l-r, MULTIPLY:l*r, DIVIDE:Math.trunc(l/r)}[e.operator]; }
+                case 'logic_compare': { const [l,r] = bin(); return Number({EQ:l===r, LT:l<r, LTE:l<=r, GT:l>r, GTE:l>=r}[e.operator]); }
+                case 'logic_operation': { const [l,r] = bin(); assert.equal(e.operator, 'AND'); return Number(l && r); }
+                default: throw Error('unexpected value ' + JSON.stringify(e));
+            }
+        };
+        const run = list => list.forEach(c => {
+            switch (c.cmd || c.command) {
+                case 'if': return run(val(c.condition) ? c.then : c.else);
+                case 'variable_set': b.vars[c.variableName] = num(c.value); return;
+                case 'blockly_func_set': b.func[c.idx] = num(c.value); return;
+                case 'call': c.args.map(num).forEach((v,i) => { b.vars[procs[c.name].params[i]] = v; }); return run(procs[c.name].body);
+                case 'pwm': assert.ok(c.motor === 3 || c.motor === 4); b.wheels[c.motor-3] = -Math.min(100, Math.max(-100, num(c.duty))) + 0; return;
+                case 'stop': b.wheels = [0,0]; return;
+                case 'delay': b.log.push([...b.wheels, num(c.ms)]); return;
+                case 'amb82_set_mode': b.mode = c.mode; return;
+                case 'blockly_func_declare': return;
+                default: throw Error('unexpected step ' + JSON.stringify(c));
+            }
+        });
+        run(prog.setup);
+        // One loop round; returns [left, right, ms] for every wait.
+        b.see = seen => { b.cam = {...none, ...seen}; b.log = []; run(prog.loop); return b.log; };
+        return b;
+    };
+    const stopped = [[0,0,30]], wait = id.startsWith('70') ? 150 : 400;
+    const left = ms => [[-100,100,ms],[0,0,wait]], right = ms => [[100,-100,ms],[0,0,wait]];
+    const b = start();
+    const person = (objX, objH = 60, objW = 20, objY = 50) => ({objFound:1, objX, objH, objW, objY});
+    assert.equal(b.mode, id.startsWith('70') ? 'color' : 'objects');
+    if (id.startsWith('69')) {
+        assert.deepEqual(b.see({}), stopped, '69: 看不到人要停');
+        assert.deepEqual(b.see(person(39)), left(40));
+        assert.deepEqual(b.see(person(61)), right(40));
+        assert.deepEqual(b.see(person(20)), left(90));
+        assert.deepEqual(b.see(person(95)), right(100), '69: 一次最多轉 100 ms');
+        for (const x of [40,50,60]) assert.deepEqual(b.see(person(x)), stopped);
+        return;
+    }
+    if (id.startsWith('70')) {
+        const tag = (distanceMm, bearing10 = 0) => ({found:1, distanceMm, bearing10});
+        assert.deepEqual(b.see(tag(2000)), stopped, '70: 沒按跟隨不能動');
+        b.func[2] = 1;
+        assert.deepEqual(b.see(tag(601)), [[100,100,30]]);
+        assert.deepEqual(b.see(tag(550)), [[100,100,30]], '70: 停車點之前不要抖動');
+        assert.deepEqual(b.see(tag(500)), stopped);
+        assert.deepEqual(b.see(tag(550)), stopped);
+        assert.deepEqual(b.see(tag(900, -80)), [[87,100,30]]);
+        assert.deepEqual(b.see(tag(900, 80)), [[100,87,30]]);
+        assert.deepEqual(b.see(tag(900, 250)), right(100), '70: 偏太多先原地轉');
+        assert.deepEqual(b.see(tag(300, -250)), left(100));
+        assert.deepEqual(b.see({}), stopped, '70: 色標不見要停');
+        b.func[2] = 0; assert.deepEqual(b.see(tag(2000)), stopped);
+        return;
+    }
+    b.func[3] = 1;
+    assert.deepEqual(b.see(person(50, 10)), stopped, '71: 沒標定不能動');
+    const calibrate = seen => { b.func[2] = 1; const log = b.see(seen); b.func[2] = 0; return log; };
+    assert.deepEqual(calibrate(person(50)), [[0,0,50]]);
+    assert.equal(b.func[1], 60);
+    assert.deepEqual(b.see(person(50, 60)), stopped);
+    assert.deepEqual(b.see(person(50, 49)), stopped);
+    assert.deepEqual(b.see(person(50, 47)), [[100,100,30]]);
+    assert.deepEqual(b.see(person(50, 53)), [[100,100,30]]);
+    assert.deepEqual(b.see(person(50, 54)), stopped);
+    assert.deepEqual(b.see(person(50, 90)), stopped, '71: 太近只停，不後退');
+    assert.deepEqual(b.see(person(35, 40)), [[85,100,30]]);
+    assert.deepEqual(b.see(person(80, 40)), right(90));
+    assert.deepEqual(b.see({}), stopped, '71: 看不到人要停');
+    assert.deepEqual(b.see(person(50, 50)), stopped, '71: 重新看到人，不沿用之前的前進');
+    // Head cut off by the top of the picture: compare the width instead.
+    calibrate(person(50, 64, 34, 32));
+    assert.equal(b.func[1], 34);
+    assert.deepEqual(b.see(person(50, 62, 20, 31)), [[100,100,30]]);
+    assert.deepEqual(b.see(person(50, 64, 33, 32)), stopped);
+    // Older camera firmware sends no box size; calibrating without a person clears the target.
+    calibrate(person(50, -1, -1)); assert.deepEqual(b.see(person(50, -1, -1)), stopped);
+    calibrate({}); assert.deepEqual(b.see(person(50, 10)), stopped);
+    calibrate(person(50)); b.func[3] = 0; assert.deepEqual(b.see(person(50, 10)), stopped);
+}
+
 assert.ok(manifest.series && typeof manifest.series === 'object', 'index.json 少了 series 對照表');
 
 // Coverage: which block types does no example use?
@@ -248,7 +347,8 @@ for (const ex of manifest.examples) {
     totalBytes += Buffer.byteLength(text);
     // The requested six-output integration intentionally combines six lessons.
     const sixOutputs = ['49-i2c-six-outputs', '59-i2c-six-angles'].includes(ex.id);
-    const xmlLimit = sixOutputs ? 24576 : 8192;
+    const following = ['70-amb82-follow-color', '71-amb82-follow-person'].includes(ex.id);
+    const xmlLimit = sixOutputs || following ? 24576 : 8192;
     assert.ok(Buffer.byteLength(text) <= xmlLimit, `${file}: XML exceeds ${xmlLimit} bytes`);
 
     const xml = parseXml(text, file);
@@ -308,6 +408,10 @@ for (const ex of manifest.examples) {
                 const closes = read(decision.condition,[seen,held,auto],fresh);
                 assert.equal(Boolean(closes), Boolean(auto ? fresh && seen : held));
             }
+    }
+    if (/^(69|70|71)-/.test(ex.id)) {
+        assert.ok(Buffer.byteLength(JSON.stringify({json:prog, xml:text})) < 32768, `${file}: 存不進板子`);
+        checkFollowing(ex.id, prog);
     }
     if (ex.id === '66-host-request-done') {
         assert.deepEqual(prog.functions.map(d=>[d.idx,d.id,d.role,d.name,d.analog,d.readable]), [
@@ -471,9 +575,9 @@ for (const ex of manifest.examples) {
         assert.ok(c && (c.cmd || c.command), `${file}: 產出了沒有 cmd/command 的指令 ${JSON.stringify(c)}`);
     }
 }
-// 2026-12-09 re-evaluated: all of data/ is about 935 KiB in the 1700 KiB LittleFS partition,
+// 2027-01-01 re-evaluated: all of data/ is about 975 KiB in the 1700 KiB LittleFS partition,
 // and the firmware writes nothing else there at run time.
-assert.ok(totalBytes <= 192 * 1024, '範例總量超過 192 KiB，LittleFS 空間要重新評估');
+assert.ok(totalBytes <= 224 * 1024, '範例總量超過 224 KiB，LittleFS 空間要重新評估');
 
 // Known-good output for the examples shipped today; catches silent protocol drift
 // (deg is fixed-point ×100, duty is signed ±100).

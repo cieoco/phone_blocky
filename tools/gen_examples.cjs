@@ -63,6 +63,7 @@ function renderExample(ex) {
     xml += renderChain([extra], 1, used);
     y += 200;
   }
+  if (ex.compact) xml = xml.replace(/^ +/gm, ''); // deep <next> nesting is mostly indentation
   return {xml: `<xml xmlns="https://developers.google.com/blockly/xml">\n${xml}</xml>\n`, blocks: [...used].sort()};
 }
 

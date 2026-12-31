@@ -78,6 +78,12 @@ int main() {
     camera["classId"]=id;
     assert(bool(parseValueExpression(camera.as<JsonVariantConst>())) == (id>=-1 && id<80));
   }
+  camera["classId"]=0;
+  for (const char *field : {"objW","objH"}) {
+    camera["field"]=field;
+    auto expr=parseValueExpression(camera.as<JsonVariantConst>());
+    assert(expr && expr->value==0 && expr->auxPin==(field[3]=='W' ? 21 : 22));
+  }
   assert(downstreamResourceConflict(camera.as<JsonVariantConst>()));
   assert(!downstreamResourceConflict(camera.as<JsonVariantConst>(),true));
   camera["command"]="amb82_set_mode"; camera["mode"]="apriltag";

@@ -378,7 +378,7 @@ function load({connected = true} = {}) {
 // ---------------------------------------------------------------------------
 {
     const base = {type: 'amb82Status', active: true, stored: true, ready: true, relay: false, recorder: false, autodrive: false, found: false};
-    const value = {color: {bearing10: -123, mm: 456}, apriltag: {id: 7}, objects: {count: 1, class: 41, score: 88}};
+    const value = {color: {bearing10: -123, mm: 456}, apriltag: {id: 7}, objects: {count: 1, class: 41, score: 88, width: 12, height: 30}};
     // cam: {mode, found:{模式:true}, stuck, status:{覆寫}, refuse}
     const play = (cam, ms, setup) => {
         const t = load();
@@ -409,7 +409,7 @@ function load({connected = true} = {}) {
     assert.match(t.text('amb82-link'), /正常/);
     assert.match(t.text('amb82-color'), /-12\.3°，約 46 公分/);
     assert.match(t.text('amb82-apriltag'), /ID 7/);
-    assert.match(t.text('amb82-objects'), /杯子，信心 88%/);
+    assert.match(t.text('amb82-objects'), /杯子，信心 88%，框寬 12%、高 30%/);
     assert.equal(t.run('testResults.amb82'), true);
     assert.equal(t.sets[t.sets.length - 1], 'apriltag', '測完要換回原本的模式');
     assert.equal(t.cam.mode, 'apriltag');

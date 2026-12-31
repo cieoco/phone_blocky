@@ -728,11 +728,12 @@ Blockly.Blocks['amb82_objects'] = {
       .appendField(new Blockly.FieldDropdown([
         ['找到（1／0）','objFound'], ['資料新鮮（1／0）','objFresh'], ['數量','objCount'],
         ['類別 ID','objClass'], ['信心（%）','objScore'],
-        ['中心 X（%）','objX'], ['中心 Y（%）','objY']
+        ['中心 X（%）','objX'], ['中心 Y（%）','objY'],
+        ['寬度（%）','objW'], ['高度（%）','objH']
       ]), 'FIELD');
     this.setOutput(true, 'Number');
     this.setColour(190);
-    this.setTooltip('最多回傳信心最高的七個物件。座標和信心取符合所選類別的第一個物件。');
+    this.setTooltip('最多回傳信心最高的七個物件。指定類別時會鎖定同一個目標，選「全部」則取信心最高的。寬度和高度是框佔畫面的比例，讀不到是 -1（相機程式較舊也是 -1）。');
   }
 };
 

@@ -1169,6 +1169,7 @@ private:
     resp["amb82_color_fresh"] = vision;
     resp["amb82_apriltag"] = vision;
     resp["amb82_objects"] = vision;
+    resp["amb82_object_size"] = vision;
     resp["amb82_mode_switch"] = vision;
     resp["amb82_direct"] = amb82direct::enabled();
     if (amb82direct::enabled()) {
@@ -2344,6 +2345,8 @@ public:
         out["count"] = readVision(14, -1);
         out["class"] = readVision(16, -1);
         out["score"] = readVision(17, -1);
+        out["width"] = readVision(21, -1);
+        out["height"] = readVision(22, -1);
         break;
     }
     sendJsonResponseCallback(out, replyChannel);
@@ -2837,14 +2840,14 @@ public:
       static const char *const fields[] = {"found", "bearing10", "distanceMm", "tagFresh",
           "tagFound", "tagPoseValid", "tagId", "tagXmm", "tagYmm", "tagZmm",
           "tagRoll10", "tagPitch10", "tagYaw10", "objFresh", "objCount", "objFound",
-          "objClass", "objScore", "objX", "objY", "colorFresh"};
+          "objClass", "objScore", "objX", "objY", "colorFresh", "objW", "objH"};
       expr->auxPin = -1;
       for (unsigned i = 0; i < sizeof(fields)/sizeof(fields[0]); ++i) {
         if (strcmp(field, fields[i]) == 0) { expr->auxPin = i; break; }
       }
       if (expr->auxPin < 0) return nullptr;
       expr->value = -1;
-      if (expr->auxPin >= 13 && expr->auxPin <= 19 && obj.containsKey("classId")) {
+      if (expr->auxPin >= 13 && expr->auxPin != 20 && obj.containsKey("classId")) {
         if (!obj["classId"].is<int>()) return nullptr;
         expr->value = obj["classId"].as<int>();
         if (expr->value < -1 || expr->value >= 80) return nullptr;

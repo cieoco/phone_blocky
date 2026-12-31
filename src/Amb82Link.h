@@ -31,6 +31,14 @@ inline int toObservationFrame(const vision::Sample &s, uint8_t out[30]) {
   return 6;
 }
 
+// 物件框寬高：0x6C 的第二種長度，要在物件幀之前送。相機沒送寬高時回傳 0。
+inline int toSizeFrame(const vision::Sample &s, uint8_t out[30]) {
+  if (!s.objectMode || !s.sizes.valid) return 0;
+  out[0] = 0x6c;
+  memcpy(out + 1, s.sizes.bytes, s.sizes.length());
+  return int(s.sizes.length() + 1);
+}
+
 // 1 色標、2 AprilTag、3 物件；與主控轉送的 ASCII 指令相同。
 inline const char *modeLine(uint8_t mode) {
   return mode == 1 ? "@MODE:COLOR\n" : mode == 2 ? "@MODE:APRILTAG\n" :

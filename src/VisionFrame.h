@@ -13,6 +13,7 @@ struct Sample {
   AprilTagObservation tag;
   bool objectMode = false;
   ObjectObservation objects;
+  ObjectSizes sizes;   // valid only when the camera sent a matching size frame
   int16_t bearing10 = 0;
   uint16_t distanceMm = 0;
 };
@@ -22,11 +23,13 @@ class Decoder {
   uint8_t window[8]{};
   uint8_t hexBytes[30]{};
   int digits = -1;
-  bool objects = false;
+  bool objects = false, sizing = false;
+  ObjectSizes sizes;   // waits for the objects frame that follows it
 
   bool pushHex(uint8_t byte, Sample &s) {
-    if (byte == '!' || byte == '#') {
+    if (byte == '!' || byte == '#' || byte == '%') {
       objects = byte == '#';
+      sizing = byte == '%';
       digits = 0;
       return false;
     }
@@ -35,7 +38,7 @@ class Decoder {
       const int n = digits / 2;
       const bool whole = (digits % 2 == 0);
       digits = -1;
-      if (!whole || n < 2 || (!objects && n != 16)) return false;
+      if (!whole || n < 2 || (!objects && !sizing && n != 16)) return false;
       uint8_t crc = 0;
       for (int i = 0; i < n-1; ++i) {
         crc ^= hexBytes[i];
@@ -43,10 +46,13 @@ class Decoder {
           crc = (crc << 1) ^ ((crc & 0x80) ? 7 : 0);
       }
       if (crc != hexBytes[n-1]) return false;
+      if (sizing) { sizes.decode(hexBytes, n-1); return false; }
       Sample next{};
       if (objects) {
         if (!next.objects.decode(hexBytes, n-1)) return false;
         next.objectMode = true;
+        if (sizes.matches(next.objects)) next.sizes = sizes;
+        sizes.valid = false;
       } else {
         if (!next.tag.decode(hexBytes)) return false;
         next.tagMode = true;
